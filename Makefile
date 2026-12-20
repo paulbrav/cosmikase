@@ -1,9 +1,13 @@
 PROFILES ?=
 ARGS := $(foreach p,$(PROFILES),--profile $(p))
-.PHONY: help plan install verify inventory lint test check plugins-test plugins vm-test
+.PHONY: help bundle plan install verify inventory lint test check plugins-test plugins vm-test
 help:
+	@echo './cosmikase setup'
+	@echo 'make bundle [VERSION=pop26-v1.0.0] [OUT=target/pop26-v1.0.0]'
 	@echo 'make plan|install|verify [PROFILES="development desktop"]'
 	@echo 'make inventory | check | plugins-test | plugins | vm-test ISO=...'
+bundle:
+	python3 -IB packaging/bundle.py --version "$(VERSION)" --out "$(OUT)"
 plan install verify:
 	./cosmikase $@ $(ARGS)
 inventory:
