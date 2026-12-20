@@ -21,6 +21,13 @@ the input in fresh guest scratch. The ID binds the revision, edit, input digest,
 workload, code digest, policy, OS, architecture, Python version and guest session.
 Each completed test records its exit code, PASS or FAIL and output digest.
 Neither a changed snapshot nor another guest can resume that ID.
+The receiver remembers the latest record digest for each ID and rejects
+replaced, replayed and deleted records. A terminal `result_sha256` covers
+the whole response except the digest itself. Recompute SHA-256 over the
+sorted ASCII JSON object with no spaces between tokens. The client verifies
+the identity, allowed fields, launch count and expected outcome independently.
+These checks bind the result to the plan. Trust in the guest and private
+transport still requires independent verification.
 
 ## Worker isolation
 
@@ -103,13 +110,33 @@ worker exit code. `result` exits 0 for a verified pass, 1 for a verified
 failure, 2 for refusal or unavailable evidence, and 3 for pending, cancelled
 or lost work.
 
-A timeout or missing reply leaves the outcome unknown. Reconnect to the same
-guest and check the original ID. Repeating a submission with that identity
-returns its existing record. Do not retry elsewhere automatically. The guest
-keeps at most eight records and one active process, with a 60-second execution
-limit. Scratch is removed at completion. Records survive client disconnect
-until the disposable guest is destroyed. Stop the VM and remove its private
-channel after collecting the results. Guest loss requires manual reconciliation.
+## Reconnect and manual recovery
+
+Keep the planned job ID privately before transferring any data. Reconnect to
+the same guest with `status` or `result` and that ID. A retry can return
+an existing record without starting another process.
+
+| Observation | Manual action |
+| --- | --- |
+| Transfer interrupted, unknown job | Confirm the same live guest and check the original ID. If still absent, explicitly repeat the same submission using the original plan. |
+| Staged | Use `run` or `cancel` with the original ID. |
+| Running or lost reply | Recover status or request cancellation. Wait for a terminal record. |
+| Passed or failed | Verify the output and result digests. Preserve a failed outcome. |
+| Cancelled or worker lost | Inspect the terminal record and confirm teardown. Repeating `run` cannot restart this ID. |
+| Failed policy, identity mismatch, guest loss or unknown cancellation | Stop dispatch. Reconcile prior activity independently and confirm guest teardown before choosing any new local or remote run. |
+
+There is no automatic fallback. After confirming that no prior work can
+continue, a manual local run of `check.py` in the disposable fixture is
+available. Record its outcome separately.
+
+One guest holds at most eight records and one active worker. Its non-renewable
+120-second lifetime starts after preflight. Each worker has at most 60 seconds,
+bounded by the remaining session lifetime. Scratch is removed before each
+terminal result. At expiry or receiver channel closure, the receiver stops
+any remaining worker, removes the private job directory and exits. Client
+disconnect alone leaves the guest channel open. Use an independent outer VM
+timeout and destroy the guest and its transport after the exercise, including
+on receiver failure. Keep only sanitized verification outcomes.
 
 ## Evidence and limits
 
@@ -125,7 +152,33 @@ of all eight protected files, preserved the original input, denied undeclared
 writes and allowed scratch writes. In a separate guest missing libseccomp,
 startup exited 2 before creating any job directory. No credential was required.
 
-This verifies separate host and guest kernels and real client disconnect.
-Physical laptop suspension, a second physical machine, recovery after losing
-the guest and the complete private transport and teardown checks in #20 remain
-unverified. Keep the proof restricted to synthetic data.
+### Private transport and teardown
+
+For [#20](https://github.com/paulbrav/cosmikase/issues/20), two disposable
+KVM guests carried the same manual protocol over a private test transport.
+The receiver, guard and workload matched revision `a05eb56`. A guest observer
+counted four distinct seccomp-filtered children. The original synthetic Git
+checkout retained its revision and file hashes.
+
+| Case | Child launches | Recovered state | Exit | Log |
+| --- | ---: | --- | ---: | --- |
+| Frozen failing edit | 1 | failed | 1 | FAIL |
+| Original input | 1 | passed | 0 | PASS |
+| Client cancellation | 1 | cancelled | -9 | empty |
+| Forced loss of the isolated child | 1 | lost | -9 | empty |
+
+An interrupted transfer created no job. A lost reply after acceptance was
+reconciled by querying the original ID. Retries preserved the terminal records.
+The client independently matched all four result hashes at 22.87 and 105.46
+seconds. The observer found identical records through 119.58 seconds with
+no scratch or child remaining. By 120.35 seconds the receiver had exited
+and removed the records, with 250 ms between observations. The test channel
+no longer accepted requests while the private transport was still running.
+Both temporary registrations were revoked, the coordination table was empty
+and both guests powered off.
+
+The local rehearsal exercises the dispatcher. Independent private transport,
+worker-loss observation and access revocation require a separate disposable
+test environment. Physical laptop suspension, two physical machines, recovery
+after loss of the whole guest and production workloads remain unverified.
+Keep the proof restricted to synthetic data.
