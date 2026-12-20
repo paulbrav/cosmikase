@@ -45,6 +45,28 @@ bash -ic 'command -v chezmoi && command -v starship && command -v j'
 if [[ "${EXTENDED:-0}" == 1 ]]; then
     bash -ic 'set -e; rustc --version; cargo --version; node -v; npm -v; uv --version; codex --version; claude --version; docker compose version; docker buildx version; podman --version; tailscale version; brave-browser --version; code --version'
     bash -lic './cosmikase agent-check'
+    # Rehearse a separately maintained installation in this disposable account.
+    owned="$HOME/.local/bin/agy"
+    external="$prior/agy"
+    mv "$owned" "$external"
+    ln -s "$external" "$owned"
+    pins="$prior/approved.toml"
+    cat > "$pins" <<EOF
+[agy]
+version = "1.6.1"
+binary = "$external"
+sha256 = "93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57"
+EOF
+    before="$(stat -Lc '%d:%i:%y' "$external")"
+    ./cosmikase plan -p agents --external-tools "$pins" --json |
+        jq -e '.resources["tools/agy"] == "external"' >/dev/null
+    ./cosmikase install -p agents --external-tools "$pins"
+    bash -lic './cosmikase agent-check --external-tools "$1"' bash "$pins"
+    [[ "$(readlink "$owned")" == "$external" ]]
+    [[ "$(stat -Lc '%d:%i:%y' "$external")" == "$before" ]]
+    mv "$owned" "$prior/approved-link"
+    mv "$external" "$owned"
+    echo 'Approved external agent verified and preserved'
 fi
 printf '# test marker\n' >> "$HOME/.bash_aliases"
 before="$(sha256sum "$HOME/.bash_aliases")"

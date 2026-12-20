@@ -59,6 +59,14 @@ After reviewing the additional packages and persistent vendor sources, run
 
 Vendor opt-in adds persistent APT sources. Read [ownership and recovery](docs/design.md) first. Review any conflicts manually. There is no force option or automatic uninstall. Use [the migration checklist](docs/migration.md) for data and device testing.
 
+## Candidate checks
+
+Newer branches add [external provider checks](docs/compatible-tools.md),
+[independent preferences and skills](docs/preferences.md) and a
+[disconnect rehearsal](docs/reconnect.md). The [manual job proof](proof/dispatch/README.md)
+uses disposable synthetic work only. These tools are separate from the
+pinned installation procedure above.
+
 ## Development
 
 System Python 3.12+ runs the source directly. The Pop 26 image ships 3.14. Use uv, ShellCheck and optionally Cargo for development.
