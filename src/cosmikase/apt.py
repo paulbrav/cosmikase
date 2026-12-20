@@ -1,11 +1,10 @@
 """Signed APT channels. Fixed definitions, explicit opt-in and no overwrites."""
 
 import hashlib
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import system
+from . import sources, system
 from .model import Error
 
 
@@ -30,34 +29,51 @@ class Channel:
 
     def state(self, package: str) -> str:
         key, source = self.key(package), self.source(package)
-        if duplicate(self.url, source):
-            return "conflict"
         for path in (key, source):
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 return "conflict"
+        other = list(sources.matching(self.url, source, source.parent.parent))
+        if other:
+            if len(other) != 1 or key.exists() or source.exists():
+                return "conflict"
+            return (
+                "external"
+                if sources.compatible(other[0], self.url, self.suite, self.digest)
+                else "conflict"
+            )
         if key.exists() and hashlib.sha256(key.read_bytes()).hexdigest() != self.digest:
             return "conflict"
         if source.exists() and source.read_bytes() != self.definition(package):
             return "conflict"
         return "ok" if key.exists() and source.exists() else "missing"
 
+    def offers(self, package: str, version: str) -> bool:
+        """Require the installed version at one unambiguous origin in local APT metadata."""
+        rows = system.run(
+            "/usr/bin/apt-cache",
+            "-o",
+            "Dir::Cache::pkgcache=",
+            "-o",
+            "Dir::Cache::srcpkgcache=",
+            "madison",
+            package,
+            capture=True,
+            env=system.clean_env(Path("/")),
+        )
+        origins = []
+        for line in rows.splitlines():
+            name, available, source = (part.strip() for part in line.split("|"))
+            if name == package and available == version:
+                parts = source.split()
+                if not parts:
+                    return False
+                origins.append([parts[0].rstrip("/"), *parts[1:]])
+        return origins == [[self.url, f"{self.suite}/main", "amd64", "Packages"]]
+
 
 def duplicate(url: str, owned: Path, root: Path = Path("/etc/apt")) -> bool:
-    """Conservatively refuse another active definition of the same repository."""
-    directory = root / "sources.list.d"
-    for path in [root / "sources.list", *directory.glob("*.list"), *directory.glob("*.sources")]:
-        if path == owned or not path.is_file():
-            continue
-        for block in re.split(r"\n\s*\n", path.read_text()):
-            if path.suffix == ".sources" and re.search(r"(?im)^Enabled:\s*no\s*$", block):
-                continue
-            for line in block.splitlines():
-                # deb822 permits both URIs:value and URIs: value, plus folded lines.
-                if path.suffix == ".sources":
-                    line = re.sub(r"(?i)^URIs:", "", line)
-                if url.rstrip("/") in [v.rstrip("/") for v in line.partition("#")[0].split()]:
-                    return True
-    return False
+    """Any other active definition, including one we cannot safely interpret."""
+    return next(sources.matching(url, owned, root), None) is not None
 
 
 BRAVE = "https://brave-browser-apt-release.s3.brave.com"
@@ -96,7 +112,7 @@ def install(packages: list[str], vendors: list[str]) -> None:
     for name in vendors:
         channel = CHANNELS[name]
         state = channel.state(name)
-        if state == "conflict":
+        if state in {"external", "conflict"}:
             raise Error(f"Existing source or key differs for {name}")
         if state == "missing":
             additions[name] = system.download(channel.key_url, channel.digest)

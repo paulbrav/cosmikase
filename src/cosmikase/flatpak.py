@@ -45,7 +45,7 @@ def observe(names: list[str]) -> dict[str, str]:
                 if trust != "ok" or origin.strip() != "flathub" or states[name] != "missing":
                     states[name] = "conflict"
                 else:
-                    states[name] = "ok"
+                    states[name] = "external" if scope == "system" else "ok"
     return states
 
 
