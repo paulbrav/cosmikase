@@ -75,6 +75,8 @@ def test_source_link_refused(monkeypatch, tmp_path):
         ("list", "deb [signed-by=/some/key] https://example.org/apt/ stable main", True),
         ("list", "# deb https://example.org/apt/ stable main", False),
         ("sources", "Types: deb\nURIs: https://example.org/apt\nSuites: stable", True),
+        ("sources", "Types: deb\nURIs:https://example.org/apt\nSuites: stable", True),
+        ("sources", "Types: deb\nURIs:\n https://example.org/apt/\nSuites: stable", True),
         ("sources", "Types: deb\nURIs: https://example.org/apt\nEnabled: no", False),
     ],
 )

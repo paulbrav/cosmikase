@@ -52,6 +52,9 @@ def duplicate(url: str, owned: Path, root: Path = Path("/etc/apt")) -> bool:
             if path.suffix == ".sources" and re.search(r"(?im)^Enabled:\s*no\s*$", block):
                 continue
             for line in block.splitlines():
+                # deb822 permits both URIs:value and URIs: value, plus folded lines.
+                if path.suffix == ".sources":
+                    line = re.sub(r"(?i)^URIs:", "", line)
                 if url.rstrip("/") in [v.rstrip("/") for v in line.partition("#")[0].split()]:
                     return True
     return False
