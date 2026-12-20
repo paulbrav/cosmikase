@@ -31,6 +31,7 @@ def home(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", f"{tmp_path}/.local/bin:/usr/bin:/bin")
     monkeypatch.setenv("SECRET_MARKER", "private")
     monkeypatch.setenv("NODE_OPTIONS", "private")
+    monkeypatch.setattr(health, "OTHER_PLUGINS", (tmp_path / "local-plugins",))
     monkeypatch.delenv("RUSTUP_TOOLCHAIN", raising=False)
     monkeypatch.delenv("RUSTUP_HOME", raising=False)
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
@@ -219,3 +220,123 @@ def test_npm_requires_expected_dependencies_and_an_approved_node(home, monkeypat
     assert (result["node"] == "ready") == (change != "version")
     assert (result["npm"] == "ready") == (change == "none")
     assert len(calls) == (2 if change == "none" else 1)
+
+
+@pytest.mark.parametrize(
+    ("item", "label"),
+    [
+        (Item("apt", "docker.io"), "docker"),
+        (Item("apt", "docker-compose-v2"), "docker compose"),
+        (Item("apt", "docker-buildx"), "docker buildx"),
+        (Item("apt", "podman"), "podman"),
+        (Item("vendor", "tailscale"), "tailscale"),
+        (Item("apt", "starship"), "starship"),
+        (Item("apt", "zoxide"), "zoxide"),
+        (Item("apt", "sqlite3"), "sqlite3"),
+        (Item("apt", "cosmic-term"), "cosmic-term"),
+    ],
+)
+def test_missing_and_shadowed_system_commands_never_run(home, monkeypatch, item, label):
+    local = home / ".local/bin"
+    monkeypatch.setenv("PATH", str(local))
+    selected = {item: "managed"}
+    assert health.check(home, selected, {})[label].startswith("Missing")
+    executable(local / label.split()[0], b"#!/bin/sh\necho private")
+    assert health.check(home, selected, {}) == {label: health.SHADOWED}
+
+
+@pytest.mark.parametrize("plugin", ["buildx", "compose"])
+def test_docker_plugin_missing_or_overridden(home, monkeypatch, plugin):
+    monkeypatch.delenv("DOCKER_CONFIG", raising=False)
+    monkeypatch.setattr(health, "_visible", lambda *args: "")
+    target = Path("/usr/bin/docker")
+    monkeypatch.setattr(health, "_packaged", lambda path: path == target)
+    name = "docker-compose-v2" if plugin == "compose" else "docker-buildx"
+    selected = {Item("apt", name): "managed"}
+    assert name in health.check(home, selected, {})[f"docker {plugin}"]
+    monkeypatch.setattr(health, "_packaged", lambda path: True)
+    command = f"docker-{plugin}"
+    executable(home / ".docker/cli-plugins" / command, b"#!/bin/sh\necho private")
+    assert "override" in health.check(home, selected, {})[f"docker {plugin}"]
+
+
+def test_only_root_owned_native_system_programs_are_eligible(home):
+    assert not health._packaged(executable(home / "wrapper", b"#!/bin/sh\nexit 0"))
+    assert not health._packaged(home / "missing")
+    unowned = executable(home / "native", b"\x7fELF")
+    unowned.chmod(0o777)
+    assert not health._packaged(unowned)
+    indirect = home / "link"
+    indirect.symlink_to("/usr/bin/git")
+    assert not health._packaged(indirect)
+
+
+def test_container_and_network_version_checks_are_local_and_selected(home, monkeypatch):
+    monkeypatch.setenv("DOCKER_HOST", "private")
+    monkeypatch.setenv("DOCKER_CONFIG", str(home / "settings"))
+    monkeypatch.setenv("TS_AUTHKEY", "private")
+    monkeypatch.setattr(health, "_visible", lambda *args: "")
+    monkeypatch.setattr(health, "_packaged", lambda path: True)
+    launchers = {
+        (Path("/usr/bin/docker"), "--version"): b"Docker version 29.1.3, build 123",
+        (health.DOCKER_PLUGINS / "docker-compose", "version"): b"Docker Compose version v2.40.3",
+        (health.DOCKER_PLUGINS / "docker-buildx", "version"): b"github.com/docker/buildx v0.30.1",
+        (Path("/usr/bin/podman"), "--version"): b"podman version 5.7.0",
+        (Path("/usr/bin/tailscale"), "version", "--daemon=false"): b"1.96.0\n  go version: go1.26",
+    }
+
+    def run(args, **kwargs):
+        env = kwargs["env"]
+        assert env["DOCKER_HOST"] == f"unix://{kwargs['cwd']}/no-daemon.sock"
+        assert "DOCKER_CONFIG" not in env and "TS_AUTHKEY" not in env
+        return subprocess.CompletedProcess(args, 0, launchers.pop(tuple(args)))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    states = {
+        Item("apt", "docker.io"): "managed",
+        Item("apt", "docker-compose-v2"): "managed",
+        Item("apt", "docker-buildx"): "managed",
+        Item("apt", "podman"): "managed",
+        Item("vendor", "tailscale"): "external",
+        Item("vendor", "code"): "managed",
+    }
+    assert health.check(home, states, {}) == dict.fromkeys(
+        ("docker", "docker compose", "docker buildx", "podman", "tailscale"), "ready"
+    )
+    assert not launchers
+
+
+def test_lightweight_apt_checks_only_selected_commands(home, monkeypatch):
+    monkeypatch.setattr(health, "_visible", lambda *args: "")
+    monkeypatch.setattr(health, "_packaged", lambda path: True)
+    outputs = {
+        "jq": b"jq-1.8.1",
+        "rsync": b"rsync  version 3.5.2  protocol version 33\nCopyright",
+        "cosmic-term": b"cosmic-term 1.12.0",
+        "gh": b"gh version 2.46.0 (2025-12-13 Ubuntu 2.46.0-4)\nrelease",
+        "rg": b"ripgrep 15.1.0\n\nfeatures:+pcre2",
+        "cmake": b"cmake version 4.2.3\n\nMore details",
+        "ninja": b"1.13.2",
+        "starship": b"starship 1.22.1\nbranch:unknown\n",
+        "zoxide": b"zoxide v0.9.8",
+        "fzf": b"0.60 (debian)",
+        "sqlite3": b"3.51.0 2026-01-01 hash",
+        "hyperfine": b"hyperfine 1.19.0",
+        "just": b"just 1.47.0",
+        "sccache": b"sccache 0.11.1",
+    }
+
+    def run(args, **kwargs):
+        binary, flag = args
+        assert binary.parent == Path("/usr/bin")
+        assert flag == "--version"
+        assert kwargs["env"]["GH_NO_UPDATE_NOTIFIER"] == "1"
+        assert "DISPLAY" not in kwargs["env"] and "WAYLAND_DISPLAY" not in kwargs["env"]
+        return subprocess.CompletedProcess(args, 0, outputs.pop(binary.name))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    expected = dict.fromkeys(outputs, "ready")
+    packages = {"rg": "ripgrep", "ninja": "ninja-build"}
+    states = {Item("apt", packages.get(name, name)): "managed" for name in outputs}
+    assert health.check(home, states, {}) == expected
+    assert not outputs
