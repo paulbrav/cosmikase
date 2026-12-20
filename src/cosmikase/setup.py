@@ -40,8 +40,9 @@ def reconcile(
 
         def checkpoint(step: str) -> None:
             nonlocal choice
-            choice = replace(choice, step=step)
-            selection.save(home, choice)
+            updated = replace(choice, step=step)
+            selection.save(home, updated)
+            choice = updated
 
         selection.save(home, choice)
         if "missing" not in states.values():
@@ -157,5 +158,5 @@ def run(
         ui.line("Incomplete", failed)
         return 1
     pinned = any(i.kind == "tools" and s == "external" for i, s in after.items())
-    ui.complete(after, list(states.values()).count("missing"), pinned)
+    ui.complete(after, [item for item, state in states.items() if state == "missing"], pinned)
     return 0

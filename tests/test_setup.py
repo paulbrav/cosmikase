@@ -296,3 +296,12 @@ def test_unrelated_approval_not_required(workstation, monkeypatch, tmp_path):
     assert not saved_choice(tmp_path).external
     assert cli.main(["verify"]) == 0
     assert cli.main(["setup", "--resume", "--yes"]) == 0
+
+
+def test_no_repeated_login_prompt_when_rerun_changes_nothing(workstation, capsys):
+    assert cli.main(["setup", "--yes", "-p", "codex"]) == 0
+    first = capsys.readouterr().out
+    assert "~/.local/share/cosmikase" in first and "~/.local/bin" in first
+    assert cli.main(["setup", "--yes", "--resume"]) == 0
+    second = capsys.readouterr().out
+    assert "0 added" in second and "Sign out" not in second

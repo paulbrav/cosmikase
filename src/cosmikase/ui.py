@@ -157,6 +157,18 @@ def review(
         ("flatpak", "Flathub"),
     ):
         line(label, [describe(i) for i in pending if i.kind == kind])
+    tools = {item.name for item in pending if item.kind == "tools"}
+    locations = {
+        "node": "~/.nvm",
+        "rust": "~/.rustup",
+        "codex": "~/.local/share/cosmikase",
+    }
+    paths = [path for name, path in locations.items() if name in tools]
+    if tools - {"rust"}:
+        paths.append("~/.local/bin")
+    if "node" in tools and "codex" not in tools:
+        paths.append("~/.local/share/cosmikase")
+    line("Tool locations", paths)
     line("Already present", existing)
     line("External", external)
     for item in pending:
@@ -194,15 +206,16 @@ def confirm(blocked: bool) -> str:
             return "install"
 
 
-def complete(states: dict[Item, str], pending: int, external: bool) -> None:
+def complete(states: dict[Item, str], additions: list[Item], external: bool) -> None:
+    pending = len(additions)
     title("Setup complete")
     print(
         f"  {len(states)}/{len(states)} resources ready  ·  {pending} added  ·  {len(states) - pending} reused"
     )
-    if any(i.kind in {"files", "tools"} for i in states):
-        print("  Sign out and back in for the new commands or desktop settings.")
     if Path("/run/reboot-required").exists():
         print("  Pop!_OS reports that a restart is required.")
+    elif any(i.kind in {"files", "tools"} for i in additions):
+        print("  Sign out and back in for the new commands or desktop settings.")
     accounts = {
         "codex": "Codex",
         "claude": "Claude",
@@ -213,7 +226,5 @@ def complete(states: dict[Item, str], pending: int, external: bool) -> None:
     }
     line("Manual sign-in", [accounts[i.name] for i in states if i.name in accounts])
     suffix = " --external-tools FILE" if external else ""
-    print(
-        f"  Check commands in a fresh login from this folder\n    ./cosmikase verify --health{suffix}"
-    )
+    print(f"  Check commands from this folder\n    ./cosmikase verify --health{suffix}")
     print("  No accounts were enrolled. Unselected software was left in place.")
