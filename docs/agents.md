@@ -124,8 +124,15 @@ Bash login found each command as a file. Version probes reported Codex 0.179.0,
 Claude Code 2.1.353 and agy 1.6.1. The same binaries and Codex wrapper passed
 with explicit external approvals. This exercise covered CLI startup only.
 Static launcher checks used extracted vendor files in a temporary tree with
-synthetic package registration and a manual Antigravity entry. The Pop guest
-rehearsal and interactive desktop window checks are separate.
+synthetic package registration and a manual Antigravity entry.
+
+Separate Linux x86-64 launch checks used the extracted official packages in
+a disposable Bubblewrap namespace with no network, a synthetic home, a private
+session bus and an Xvfb display. Both desktop files launched via `gio launch`.
+`xwininfo` reported a viewable main window twice, three seconds apart, for
+ChatGPT 26.1215.41732 and Antigravity 2.42.0. Neither app needed a sandbox
+override. This covers startup only. COSMIC session integration, interactive
+behavior, account sign-in and update transactions remain unverified.
 
 Use `make check` for synthetic tests covering changed versions, missing
 channels, duplicates, wrapper rejection and account-free output.
