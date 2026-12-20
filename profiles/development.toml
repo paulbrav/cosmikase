@@ -1,5 +1,6 @@
 apt = [
   "build-essential", "cmake", "ninja-build", "pkg-config", "libssl-dev",
-  "shellcheck", "just", "sccache", "rustup",
+  "shellcheck", "just", "sccache", "rustup", "git-lfs", "gh", "ripgrep",
+  "fd-find", "tmux", "wl-clipboard",
 ]
 tools = ["uv", "node", "rust"]

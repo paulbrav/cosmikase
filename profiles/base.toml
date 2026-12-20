@@ -1,6 +1,1 @@
-apt = [
-  "ca-certificates", "curl", "git", "git-lfs", "gh", "jq", "rsync", "unzip",
-  "openssh-client", "ripgrep", "fd-find", "fzf", "zoxide", "tmux", "starship",
-  "wl-clipboard",
-]
-files = ["shell"]
+apt = ["ca-certificates", "curl", "git", "jq", "rsync", "unzip", "openssh-client"]

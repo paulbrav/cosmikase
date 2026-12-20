@@ -9,8 +9,12 @@ ROOT = Path(__file__).resolve().parents[2]
 COSMIC = ".config/cosmic/com.system76.CosmicComp/v1"
 FILES = {"shell": ".bash_aliases", "hint": f"{COSMIC}/active_hint", "tiling": f"{COSMIC}/autotile"}
 VENDORS = ("code", "brave-browser", "tailscale")
-TOOLS = ("chezmoi", "uv", "node", "rust", "codex", "claude", "agy")
+TOOLS = ("uv", "node", "rust", "codex", "claude", "agy")
 FIELDS = ("vendor", "apt", "flatpak", "tools", "files")
+ALIASES = {
+    "agents": ("codex", "claude", "agy"),
+    "apps": ("obsidian", "onlyoffice", "signal"),
+}
 
 
 class Error(Exception):
@@ -37,10 +41,15 @@ def valid(kind: str, value: object) -> bool:
     return value in {"vendor": VENDORS, "tools": TOOLS, "files": tuple(FILES)}[kind]
 
 
+def expand(profiles: list[str]) -> list[str]:
+    """Expand legacy groups once, retaining the order of explicit choices after base."""
+    names = (name for profile in profiles for name in ALIASES.get(profile, (profile,)))
+    return list(dict.fromkeys(name for name in names if name != "base"))
+
+
 def load(profiles: list[str], directory: Path = ROOT / "profiles") -> list[Item]:
-    requested = list(dict.fromkeys(["base", *profiles]))
     selected: set[Item] = set()
-    for profile in requested:
+    for profile in ["base", *expand(profiles)]:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", profile):
             raise Error("Invalid profile name")
         path = directory / f"{profile}.toml"
@@ -62,8 +71,6 @@ def load(profiles: list[str], directory: Path = ROOT / "profiles") -> list[Item]
                 if item in selected:
                     raise Error(f"Duplicate declaration: {item.label}")
                 selected.add(item)
-    if any(i.kind == "files" for i in selected):
-        selected.add(Item("tools", "chezmoi"))
     if any(i.kind == "flatpak" for i in selected):
         selected.add(Item("apt", "flatpak"))
     if Item("tools", "rust") in selected:

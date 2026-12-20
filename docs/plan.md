@@ -1,19 +1,37 @@
-# Pop!_OS 26 workstation rebuild plan
+# Pop!_OS 26 workstation setup
 
-## Goal
+Cosmikase begins after the first login to a Pop!_OS 26.04 x86_64 installation.
+A successful run gives the ordinary account a working public toolchain and
+keeps the OS responsible for drivers, updates, power and authentication.
 
-Rebuild the shareable part of a development workstation from a clean Pop!_OS 26.04 amd64 account. Prove a useful desktop and development toolchain before restoring private state. Keep Pop in charge of drivers, updates, power policy, authentication and recovery.
+## Installation contract
 
-## Delivery sequence
+1. Use system Python 3.12+ and a standard-library CLI. Bash locates the launcher.
+   Strict TOML describes named resources. Development dependencies stay outside
+   the released archive.
+2. Keep the package baseline small. Choose tools and preferences separately.
+   Shell and COSMIC settings are three literal files with exclusive publication.
+   Existing user settings and symlinks must survive.
+3. Show additions, reuse, conflicts, privileges, persistent repositories and
+   likely service changes before applying. Keep plans, local preflight and
+   inventory offline. Check network reachability after consent.
+4. Give APT the minimum required privilege. Use signed channels, verified
+   archives and per-user Flatpaks. Do not replace unapproved existing providers.
+   Verify core tools before installing optional GUI applications.
+5. Remember the accepted selection privately. Stop on failure, recheck the
+   actual machine on retry and verify the whole selection. Detect a command
+   missing in the next login and give a recovery action.
+6. Keep plugins, private preferences, account enrollment, remote compute and
+   data recovery separate. Never remove an unselected resource.
 
-1. Start from the committed first-principles rewrite in an isolated worktree. Preserve the existing checkout, including private local edits. Retire the second installation path and the global forced theme apply.
-2. Replace the YAML and hook protocol with one standard-library Python CLI, strict TOML and explicit package ownership. Use system Python with a Bash bootstrap. Use uv only for locked development checks. Keep the runtime directly executable from source.
-3. Ship a small default with selectable development, desktop, container, research and other profiles. Expose plan, install, verify and inventory. Read actual state on every run. Stop on missing required work. Never remove undeclared software.
-4. Isolate privileged APT operations. Use trusted archives or reviewed pinned artifacts. Use per-user Flatpaks. Keep chezmoi limited to small owned dotfiles. Refuse existing conflicting files. Never manage personal credentials or session state.
-5. Preserve the Rust plugins as a separate opt-in workspace. Retain the historical guides as references. Replace stale CI, smoke tests and documentation. Include a disposable QEMU/KVM rehearsal and a private migration checklist with undo and recovery steps.
-6. Prove parser rejection, plan purity, conflict refusal, repeated runs, retry, drift, provider failures and an isolated dotfile render. Check the 26.04 package set. Record what still requires a real Pop session.
-7. Commit the candidate. Have independent agents review the same revision for safety, correctness and usability. Resolve findings, repeat verification and push the reviewed result to a new branch. Leave the default branch and installed machine alone.
+## Release acceptance
 
-## Acceptance
+Build and test the actual archive, check the documentation and run the
+[guest rehearsals](testing.md). Include a fresh installed VM, interrupted
+setup, repeat verification after reboot, a representative project build,
+and a second run with existing edits. Review the same candidate independently
+before publishing. Keep the Pop 24 tree available to legacy checkouts and
+preserve the user's working machine.
 
-A plan needs no sudo, downloads or writes. A successful install must pass a fresh check of every selected item. Failed steps are visible and retryable. Changing a user preference cannot trigger a system installation. Unrelated files and private state survive. No SSD operations, service activation policy, account migration or host provisioning are part of this development run.
+Hardware and private data recovery have their own [migration checklist](migration.md).
+A machine passing package checks alone is insufficient evidence for a disk change.

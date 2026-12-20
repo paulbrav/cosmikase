@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+script="$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")"
+root="$(/usr/bin/dirname "$script")"
 exec /usr/bin/python3 -I -B "$root/src/main.py" "$@"

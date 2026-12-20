@@ -107,7 +107,7 @@ def create(path: Path, data: bytes) -> None:
         system.run(SUDO, "/usr/bin/chmod", "0644", str(path))
 
 
-def install(packages: list[str], vendors: list[str]) -> None:
+def install(packages: list[str], vendors: list[str], *, interactive: bool = False) -> None:
     additions = {}
     for name in vendors:
         channel = CHANNELS[name]
@@ -124,6 +124,11 @@ def install(packages: list[str], vendors: list[str]) -> None:
         system.run(SUDO, APT, "--error-on=any", "update")
         command = [APT, "--no-remove", "install", *packages, *vendors]
         system.run(*command, "--simulate")
-        system.run(SUDO, *command, "-y")
+        # Let APT show the resolved dependency and upgrade costs before a
+        # person accepts them. Only the explicit script paths assume yes.
+        if interactive:
+            system.run(SUDO, *command)
+        else:
+            system.run(SUDO, *command, "-y")
     finally:
         system.run(SUDO, "-k")
