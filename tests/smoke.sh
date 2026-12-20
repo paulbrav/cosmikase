@@ -44,6 +44,7 @@ identity="$(stat -c '%d:%i:%y' "$HOME/.bash_aliases")"
 bash -ic 'command -v chezmoi && command -v starship && command -v j'
 if [[ "${EXTENDED:-0}" == 1 ]]; then
     bash -ic 'set -e; rustc --version; cargo --version; node -v; npm -v; uv --version; codex --version; claude --version; docker compose version; docker buildx version; podman --version; tailscale version; brave-browser --version; code --version'
+    bash -lic './cosmikase agent-check'
 fi
 printf '# test marker\n' >> "$HOME/.bash_aliases"
 before="$(sha256sum "$HOME/.bash_aliases")"

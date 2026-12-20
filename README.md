@@ -39,7 +39,7 @@ Every selection includes base. Repeat the same flags for plan, install and verif
 | base | Git, gh, SSH client, rsync, shell tools, tmux, Starship, pinned chezmoi and Bash aliases |
 | development | Native build tools, just, sccache, rustup, Rust stable on first setup, uv, nvm and Node |
 | desktop | cosmic-term, JetBrains Mono, Brave and VS Code from vendor channels, COSMIC autotiling and active hint |
-| agents | Pinned Codex and Claude Code native CLI packages. No sign-in or account import |
+| agents | Reviewed pin includes Codex and Claude Code. The candidate adds agy. See [agent checks](docs/agents.md) for login verification and optional desktop apps. |
 | network | Tailscale vendor package. Enrollment is private |
 | containers | Docker engine, Compose v2 and Buildx. Review daemon startup before opting in |
 | podman | Podman and uidmap, independent from Docker |
