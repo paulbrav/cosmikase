@@ -152,6 +152,11 @@ def node_status(home: Path) -> str:
         != "ok"
     ):
         return "conflict"
+    if state == "missing" and (
+        (home / ".nvm/.git").exists() or (target.parent.is_dir() and any(target.parent.iterdir()))
+    ):
+        # An existing nvm checkout or unrelated runtime requires review.
+        return "conflict"
     return combine(
         [
             state,

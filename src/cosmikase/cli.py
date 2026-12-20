@@ -9,11 +9,15 @@ import sys
 import tarfile
 from pathlib import Path
 
-from . import apt, files, flatpak, system, tools
+from . import apt, external, files, flatpak, system, tools
 from .model import FILES, Error, Item, load
 
+READY = {"managed", "external"}
 
-def observe(items: list[Item], home: Path) -> dict[Item, str]:
+
+def observe(
+    items: list[Item], home: Path, approvals: dict[str, external.Approval] | None = None
+) -> dict[Item, str]:
     packages = system.installed()
     names = [i.name for i in items if i.kind == "flatpak"]
     apps = flatpak.observe(names) if names else {}
@@ -25,6 +29,10 @@ def observe(items: list[Item], home: Path) -> dict[Item, str]:
                 state = "ok" if name in packages else "missing"
             case "vendor":
                 state = apt.CHANNELS[name].state(name)
+                if state == "external" and (
+                    name not in packages or not apt.CHANNELS[name].offers(name, packages[name])
+                ):
+                    state = "conflict"
                 if state == "missing" and name in packages:
                     state = "conflict"
                 if state == "ok" and name not in packages:
@@ -32,17 +40,20 @@ def observe(items: list[Item], home: Path) -> dict[Item, str]:
             case "flatpak":
                 state = apps[name]
             case "tools":
-                state = tools.status(home, name)
+                pin = approvals.get(name) if approvals else None
+                state = external.status(home, name, pin) or tools.status(home, name)
             case "files":
                 state = files.status(home, name)
             case _:
                 raise Error("Unsupported resource")
-        states[item] = state
+        if state not in {"ok", "external", "conflict", "missing"}:
+            raise Error(f"Unknown provider status for {item.label}")
+        states[item] = "managed" if state == "ok" else state
     return states
 
 
 def apply(states: dict[Item, str], home: Path, allow_vendor: bool) -> None:
-    if "conflict" in states.values():
+    if any(state not in READY | {"missing"} for state in states.values()):
         raise Error("Resolve conflicts before installing. Back up the listed files first.")
 
     def pending(kind: str) -> list[str]:
@@ -100,9 +111,9 @@ def report(states: dict[Item, str], supported: bool, machine: bool) -> bool:
                 detail = " " + apt.CHANNELS[item.name].url
             print(f"{state:9} {item.label}{detail}")
         print(
-            f"{sum(s == 'ok' for s in states.values())}/{len(states)} resources ready", flush=True
+            f"{sum(s in READY for s in states.values())}/{len(states)} resources ready", flush=True
         )
-    return supported and all(v == "ok" for v in states.values())
+    return supported and all(v in READY for v in states.values())
 
 
 def execute(argv: list[str] | None = None) -> int:
@@ -117,6 +128,9 @@ def execute(argv: list[str] | None = None) -> int:
             action="append",
             default=[],
             help="Add a profile to base (repeatable)",
+        )
+        command.add_argument(
+            "--external-tools", type=Path, metavar="FILE", help="Check approved private tool pins"
         )
         if name == "install":
             command.add_argument("--allow-vendor-repos", action="store_true")
@@ -133,11 +147,12 @@ def execute(argv: list[str] | None = None) -> int:
     if installing and (not supported or os.geteuid() == 0):
         raise Error("Install as an ordinary user on Pop!_OS 26.04 x86_64")
     home = Path.home().resolve()
-    states = observe(items, home)
+    approvals = external.load(args.external_tools)
+    states = observe(items, home, approvals)
     ready = report(states, supported, getattr(args, "json", False))
     if installing and not ready:
         apply(states, home, args.allow_vendor_repos)
-        ready = report(observe(items, home), supported, False)
+        ready = report(observe(items, home, approvals), supported, False)
     if args.action == "plan" or getattr(args, "dry_run", False):
         return 1 if "conflict" in states.values() else 0
     return 0 if ready else 1

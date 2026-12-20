@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +83,10 @@ def _node(home: Path, pin: Approval) -> bool:
     version = "v" + pin.version
     root = home / ".nvm" / "versions/node" / version
     npm = root / "bin/npm"
+    for command in ("node", "npm"):
+        visible = shutil.which(command)
+        if visible and Path(visible).resolve() != (root / "bin" / command).resolve():
+            return False
     return (
         files.inspect(home, ".nvm/nvm.sh", pin.nvm_sha256) == "ok"
         and files.inspect(
@@ -106,6 +111,9 @@ def status(home: Path, name: str, approval: Approval | None) -> str | None:
         if version < MINIMUM[name] or version[0] != MINIMUM[name][0]:
             return "conflict"
     if name == "node":
+        configured = os.environ.get("NVM_DIR")
+        if configured and Path(configured) != home / ".nvm":
+            return "conflict"
         if not approval:
             return None
         return "external" if _node(home, approval) else "conflict"
