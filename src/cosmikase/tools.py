@@ -104,6 +104,19 @@ NODE_DIGEST = "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
 CODEX_ROOT = ".local/share/cosmikase/codex-0.179.0"
 CODEX_PREFIX = "package/vendor/x86_64-unknown-linux-musl/"
 CODEX_SH = b'#!/bin/sh\nexec "$HOME/.local/share/cosmikase/codex-0.179.0/bin/codex" "$@"\n'
+# Google Antigravity CLI linux_amd64 manifest, 1.6.1. See docs/agents.md.
+ARCHIVES["agy"] = Archive(
+    "https://storage.googleapis.com/antigravity-public/antigravity-cli/"
+    "1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz",
+    "773d7e6bdcd48d5d522e09ffa100b56d3247a95d570f41ad72fe4ce4dd2f963b",
+    (
+        (
+            "antigravity",
+            ".local/bin/agy",
+            "93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57",
+        ),
+    ),
+)
 ARCHIVES["claude"] = Archive(
     "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.353.tgz",
     "5f988c55cc8cd6f5bfaa8158ab31c46cfacb715d1123f068c1eccfb7c79e7e87",

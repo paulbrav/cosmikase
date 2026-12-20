@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COSMIC = ".config/cosmic/com.system76.CosmicComp/v1"
 FILES = {"shell": ".bash_aliases", "hint": f"{COSMIC}/active_hint", "tiling": f"{COSMIC}/autotile"}
 VENDORS = ("code", "brave-browser", "tailscale")
-TOOLS = ("chezmoi", "uv", "node", "rust", "codex", "claude")
+TOOLS = ("chezmoi", "uv", "node", "rust", "codex", "claude", "agy")
 FIELDS = ("vendor", "apt", "flatpak", "tools", "files")
 
 
