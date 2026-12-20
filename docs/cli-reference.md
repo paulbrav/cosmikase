@@ -1,5 +1,8 @@
 # CLI
 
+These commands describe the candidate. On the [pinned baseline](release.md),
+omit `--external-tools` and `agent-check`. Its ready state is `ok`.
+
 - `./cosmikase plan [-p NAME ...] [--external-tools FILE] [--json]` compares the selected declarations to local state. It does not fetch candidates. It works before chezmoi is installed.
 - `./cosmikase install [-p NAME ...] [--external-tools FILE] [--allow-vendor-repos]` installs missing items, stops on failure, and verifies again. Only Pop!_OS 26.04 x86_64 ordinary accounts can install. Run the checked-out program directly. Do not prefix it with sudo.
 - `./install.sh` is a compatibility entry point for install. Its `--dry-run` is plan.
