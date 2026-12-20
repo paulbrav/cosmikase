@@ -56,6 +56,10 @@ def test_user_tools(tmp_path, monkeypatch):
         tools.install(tmp_path, name)
         assert tools.status(tmp_path, name) == "ok"
     env = system.clean_env(tmp_path)
+    assert not (tmp_path / ".bash_aliases").exists()
+    login = env | {"PATH": f"{tmp_path}/.local/bin:/usr/bin:/bin"}
+    assert system.run("node", "--version", capture=True, env=login).strip() == tools.NODE
+    assert system.run("npm", "--version", capture=True, env=login).strip()
     assert system.run(
         "/bin/bash",
         "-c",
