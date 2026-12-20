@@ -38,6 +38,8 @@ resolve an uncertain outcome.
 3. For the [manual proof](../proof/dispatch/README.md), retain the original
    job ID and plan privately. Use only the verified channel for that guest.
    Inspect `state` and `launches` even if the status command exits successfully.
+   The synthetic receiver has a 120-second lifetime from startup. Retrieve
+   the result within that window. A lost receipt means the outcome is unknown.
 
    ```sh
    python3 -I -S proof/dispatch/main.py status "$JOB" --channel "$CHANNEL"

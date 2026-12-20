@@ -33,3 +33,20 @@ A successful boot cannot certify a physical laptop, desktop responsiveness, pers
 ## Reconnect and checkpoint recovery
 
 The [two-host rehearsal](reconnect.md) separates the offline Git fixture from client-specific conversation handoff and recovery of an existing job.
+
+See the [disconnect checklist](disconnect.md) before switching hosts.
+The [manual dispatch proof](../proof/dispatch/README.md) and
+[runtime comparison](../proof/isolation/README.md) are separate guest-only
+experiments. Neither is invoked by workstation provisioning.
+
+## Candidate evidence
+
+On 20 December 2026 a fresh clone of `afaf7e1` passed both the offline plan
+and the online base rehearsal (18/18). Another clean clone at `7d71d2a`
+passed the offline check and the full online rehearsal with EXTENDED and
+APPS enabled (55/55 ready on both installs and both verifies). Both used
+the checksum-pinned generic build 9 above. The extended run started Codex,
+Claude and agy from a new login shell, preserved a reviewed external agy
+target and link, then refused an edited shell file and restored the previous
+symlink without changing its target. Subsequent commits require their own
+verification. This evidence covers software inside the guest only.
