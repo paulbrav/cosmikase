@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import struct
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -59,17 +61,6 @@ def combine(states: list[str]) -> str:
 
 
 ARCHIVES = {
-    "chezmoi": Archive(
-        "https://github.com/twpayne/chezmoi/releases/download/v2.71.0/chezmoi_2.71.0_linux_amd64.tar.gz",
-        "6ea2040ecc0e82d3dac604289e100b0157afefcd94ebb818e5f6e31655156d34",
-        (
-            (
-                "chezmoi",
-                ".local/bin/chezmoi",
-                "2a051bb2a6f231b727834f11f0e5b45b7253983ca0012824fc9bc5132b39611e",
-            ),
-        ),
-    ),
     "uv": Archive(
         "https://github.com/astral-sh/uv/releases/download/0.11.15/uv-x86_64-unknown-linux-gnu.tar.gz",
         "b03e572f010bea94a4a52d42671ba72981e12894f71576181a1d26ff68546da7",
@@ -100,7 +91,12 @@ NVM = Archive(
 )
 NODE = "v24.24.0"
 NODE_DIR = f".nvm/versions/node/{NODE}"
+NODE_ROOT = f"node-{NODE}-linux-x64"
+NODE_URL = f"https://nodejs.org/dist/{NODE}/{NODE_ROOT}.tar.xz"
 NODE_DIGEST = "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
+NODE_SHA256 = "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f"
+NPM_CLI = "lib/node_modules/npm/bin/npm-cli.js"
+NPM_SHA256 = "8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7"
 CODEX_ROOT = ".local/share/cosmikase/codex-0.179.0"
 CODEX_PREFIX = "package/vendor/x86_64-unknown-linux-musl/"
 CODEX_SH = b'#!/bin/sh\nexec "$HOME/.local/share/cosmikase/codex-0.179.0/bin/codex" "$@"\n'
@@ -144,38 +140,56 @@ NVM_HOOK = b'export NVM_DIR="$HOME/.nvm"\nsource "$NVM_DIR/nvm.sh"\n'
 NVM_PROFILE = ".local/share/cosmikase/node.bash"
 
 
+def _legacy_staging(path: Path) -> bool:
+    # Preview 1 extracted into tmp*/node-v… under the active versions directory.
+    # Ignore that shape only. Never clean up or take ownership of a leftover.
+    return (
+        re.fullmatch("tmp[a-z0-9_-]+", path.name) is not None
+        and not path.is_symlink()
+        and path.is_dir()
+        and all(p.name == NODE_ROOT and not p.is_symlink() and p.is_dir() for p in path.iterdir())
+    )
+
+
+def _node_link(home: Path, name: str) -> str:
+    local = home / ".local/bin"
+    for directory in (home / ".local", local):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            return "conflict"
+    expected = home / NODE_DIR / ("bin/node" if name == "node" else NPM_CLI)
+    entries = system.commands(home, name)
+    if any(not p.is_absolute() or not system.resolves_to(p, expected) for p in entries):
+        return "conflict"
+    return "ok" if (local / name).is_symlink() else "missing"
+
+
 def node_status(home: Path) -> str:
     # An upstream checkout owns its own activation, even if every release pin matches.
     nvm = home / ".nvm"
     git = nvm / ".git"
     if nvm.is_symlink() or git.is_symlink() or git.exists():
         return "conflict"
-    state = files.inspect(
-        home,
-        NODE_DIR + "/bin/node",
-        "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
-        True,
-    )
+    state = files.inspect(home, NODE_DIR + "/bin/node", NODE_SHA256, True)
     target = home / NODE_DIR
     if target.exists() and (
         state != "ok"
         or not (target / "bin/npm").is_symlink()
-        or os.readlink(target / "bin/npm") != "../lib/node_modules/npm/bin/npm-cli.js"
-        or files.inspect(
-            home,
-            NODE_DIR + "/lib/node_modules/npm/bin/npm-cli.js",
-            "8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
-            True,
-        )
-        != "ok"
+        or os.readlink(target / "bin/npm") != "../" + NPM_CLI
+        or files.inspect(home, NODE_DIR + "/" + NPM_CLI, NPM_SHA256, True) != "ok"
     ):
         return "conflict"
-    if state == "missing" and target.parent.is_dir() and any(target.parent.iterdir()):
+    if (
+        state == "missing"
+        and target.parent.is_dir()
+        and not all(_legacy_staging(p) for p in target.parent.iterdir())
+    ):
         # An unrelated runtime requires review.
         return "conflict"
     return combine(
         [
             state,
+            _node_link(home, "node"),
+            _node_link(home, "npm"),
             NVM.state(home),
             files.inspect(home, NVM_PROFILE, hashlib.sha256(NVM_HOOK).hexdigest()),
             files.inspect(
@@ -188,46 +202,150 @@ def node_status(home: Path) -> str:
 
 
 def node_install(home: Path) -> None:
-    NVM.install(home)
+    if NVM.state(home) != "ok":
+        NVM.install(home)
     target = home / NODE_DIR
     if not target.exists():
-        base = f"node-{NODE}-linux-x64"
-        data = system.download(f"https://nodejs.org/dist/{NODE}/{base}.tar.xz", NODE_DIGEST)
+        data = system.download(NODE_URL, NODE_DIGEST)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        with tempfile.TemporaryDirectory(
+            dir=target.parent.parent, prefix=".cosmikase-node-"
+        ) as temp:
             with tarfile.open(fileobj=io.BytesIO(data)) as archive:
                 archive.extractall(temp, filter="data")
-            (Path(temp) / base).rename(target)
+            system.publish_directory(Path(temp) / NODE_ROOT, target)
     files.publish(home, ".nvm/alias/default", f"{NODE}\n".encode(), 0o644)
-
     files.publish(home, NVM_PROFILE, NVM_HOOK, 0o644)
+    # Stock login shells already add ~/.local/bin. nvm activation stays optional.
+    for name in ("node", "npm"):
+        state = _node_link(home, name)
+        if state == "conflict":
+            raise Error(f"Conflicting command: {name}")
+        if state == "missing":
+            link = home / ".local/bin" / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(f"../../{NODE_DIR}/bin/{name}")
+
+
+def _executable(binary: Path) -> bool:
+    """Reject truncated or foreign ELF files without executing the toolchain."""
+    if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+        return False
+    with binary.open("rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        header = stream.read(64)
+        if len(header) != 64 or header[:7] != b"\x7fELF\x02\x01\x01":
+            return False
+        kind, machine, version, entry, programs, sections = struct.unpack_from(
+            "<HHIQQQ", header, 16
+        )
+        hsize, psize, pcount, ssize, scount = struct.unpack_from("<HHHHH", header, 52)
+        if (
+            kind not in (2, 3)  # executable or PIE
+            or machine != 62  # x86-64
+            or version != 1
+            or hsize != 64
+            or psize != 56
+            or programs < hsize
+            or programs + psize * pcount > size
+            or (scount and (ssize != 64 or sections + ssize * scount > size))
+        ):
+            return False
+        stream.seek(programs)
+        executable_entry = False
+        for _ in range(pcount):
+            record = stream.read(psize)
+            if len(record) != psize:
+                return False
+            segment, flags, offset, addr, _, length, _, _ = struct.unpack("<IIQQQQQQ", record)
+            if offset + length > size:
+                return False
+            if segment == 1 and flags & 1 and addr <= entry < addr + length:
+                executable_entry = True
+        return executable_entry
+
+
+def rust_bin(home: Path) -> Path | None:
+    root = home / ".rustup"
+    settings = root / "settings.toml"
+    if root.is_symlink() or settings.is_symlink() or (root / "toolchains").is_symlink():
+        return None
+    if not settings.is_file():
+        return None
+    try:
+        default = tomllib.loads(settings.read_text()).get("default_toolchain")
+    except ValueError:
+        return None
+    if not isinstance(default, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9.-]*-x86_64-unknown-linux-gnu", default
+    ):
+        return None
+    path = root / "toolchains" / default
+    directory = path / "bin"
+    if path.is_symlink() or directory.is_symlink():
+        return None
+    if not all(_executable(directory / name) for name in ("rustc", "cargo")):
+        return None
+    return directory
 
 
 def rust_state(home: Path) -> str:
     root = home / ".rustup"
-    settings = root / "settings.toml"
-    if root.is_symlink() or settings.is_symlink() or (root / "toolchains").is_symlink():
+    configured = os.getenv("RUSTUP_HOME")
+    if configured and Path(configured) != root:
         return "conflict"
-    if not root.exists():
+    if not root.exists() and not root.is_symlink():
         return "missing"
-    if not settings.is_file():
-        return "conflict"
-    default = tomllib.loads(settings.read_text()).get("default_toolchain")
-    if not isinstance(default, str) or not re.fullmatch(
-        r"[a-z0-9][a-z0-9.-]*-x86_64-unknown-linux-gnu", default
-    ):
-        return "conflict"
-    path = root / "toolchains" / default
-    if path.is_symlink() or (path / "bin").is_symlink():
-        return "conflict"
-    for tool in ("rustc", "cargo"):
-        binary = path / "bin" / tool
-        if not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK):
-            return "conflict"
-        with binary.open("rb") as stream:
-            if stream.read(4) != b"\x7fELF":
-                return "conflict"
-    return "ok"
+    return "ok" if rust_bin(home) else "conflict"
+
+
+RUST_RECEIPT = ".local/share/cosmikase/rust.sha256"
+
+
+def _receipt(directory: Path) -> bytes:
+    # Optional launch probes can detect drift in the binaries and their bundled
+    # libraries. Never mint a receipt for a pre-existing toolchain.
+    lib = directory.parent / "lib"
+    if lib.is_symlink():
+        raise Error("Unexpected Rust library directory")
+    lines = [directory.parent.name]
+    for path in (directory / "rustc", directory / "cargo", *sorted(lib.glob("*.so*"))):
+        if path.is_symlink() or not path.is_file():
+            raise Error("Unexpected Rust toolchain file")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        lines.append(f"{digest}  {path.relative_to(directory.parent)}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def rust_verified(home: Path) -> bool:
+    directory = rust_bin(home)
+    if directory is None:
+        return False
+    try:
+        digest = hashlib.sha256(_receipt(directory)).hexdigest()
+        return files.inspect(home, RUST_RECEIPT, digest) == "ok"
+    except (Error, OSError):
+        return False
+
+
+def _install_rust(home: Path) -> None:
+    # An interrupted download stays outside the active ~/.rustup. A fresh
+    # attempt can start over without deleting a user's partial installation.
+    with tempfile.TemporaryDirectory(dir=home, prefix=".cosmikase-rust-") as temp:
+        stage = Path(temp)
+        staged_root = stage / ".rustup"
+        env = system.clean_env(home) | {"RUSTUP_HOME": str(staged_root)}
+        system.run("/usr/bin/rustup", "default", "stable", env=env)
+        directory = rust_bin(stage)
+        if directory is None:
+            raise Error("Incomplete Rust toolchain")
+        receipt = _receipt(directory)
+        system.publish_directory(staged_root, home / ".rustup")
+    try:
+        files.publish(home, RUST_RECEIPT, receipt, 0o600)
+    except (Error, OSError):
+        print("Rust receipt could not be saved. Verify Rust manually.", file=sys.stderr)
 
 
 def status(home: Path, name: str) -> str:
@@ -235,6 +353,10 @@ def status(home: Path, name: str) -> str:
         return node_status(home)
     if name == "rust":
         return rust_state(home)
+    if name == "uv":
+        for command in ("uv", "uvx"):
+            if system.commands(home, command) - {home / ".local/bin" / command}:
+                return "conflict"
     state = ARCHIVES[name].state(home)
     if name == "codex":
         return combine(
@@ -255,7 +377,7 @@ def install(home: Path, name: str) -> None:
     if name == "node":
         node_install(home)
     elif name == "rust":
-        system.run("/usr/bin/rustup", "default", "stable", env=system.clean_env(home))
+        _install_rust(home)
     else:
         ARCHIVES[name].install(home)
         if name == "codex":

@@ -442,3 +442,33 @@ def test_symlink_loop_in_signing_key_is_a_conflict(home, channels):
     key.unlink()
     key.symlink_to(key)
     assert cli.main(["plan"]) == 1
+
+
+def test_uv_approval_requires_a_matching_native_pair(home, monkeypatch):
+    uv = home / "provider/bin/uv"
+    uvx = home / "provider/bin/uvx"
+    private = home / "private.toml"
+    uv_digest = write(uv, ELF + b"uv")
+    uvx_digest = write(uvx, ELF + b"uvx")
+    private.write_text(
+        f'[uv]\nversion="0.11.15"\nbinary="{uv}"\nsha256="{uv_digest}"\n'
+        f'uvx_binary="{uvx}"\nuvx_sha256="{uvx_digest}"\n'
+    )
+    selection = [Item("tools", "uv")]
+    monkeypatch.setenv("PATH", str(uv.parent))
+    before = snapshot(home)
+    assert cli.observe(selection, home)[selection[0]] == "conflict"
+    approvals = external.load(private)
+    assert cli.observe(selection, home, approvals)[selection[0]] == "external"
+    assert snapshot(home) == before
+    other = home / ".local/bin/uvx"
+    write(other, ELF + b"uvx")
+    assert cli.observe(selection, home, approvals)[selection[0]] == "conflict"
+    other.unlink()
+    uvx.write_bytes(ELF + b"changed")
+    assert cli.observe(selection, home, approvals)[selection[0]] == "conflict"
+    uvx.unlink()
+    assert cli.observe(selection, home, approvals)[selection[0]] == "conflict"
+    private.write_text(f'[uv]\nversion="0.11.15"\nbinary="{uv}"\nsha256="{uv_digest}"\n')
+    with pytest.raises(Error):
+        external.load(private)

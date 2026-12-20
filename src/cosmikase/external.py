@@ -3,7 +3,6 @@
 import hashlib
 import os
 import re
-import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +11,13 @@ from . import files, system, tools
 from .model import Error
 
 # Compare the version attested during review without launching an unknown command.
-MINIMUM = {"codex": (0, 179, 0), "claude": (2, 1, 353), "agy": (1, 6, 1), "node": (24, 24, 0)}
+MINIMUM = {
+    "codex": (0, 179, 0),
+    "claude": (2, 1, 353),
+    "agy": (1, 6, 1),
+    "node": (24, 24, 0),
+    "uv": (0, 11, 15),
+}
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,8 @@ class Approval:
     wrapper_sha256: str = ""
     nvm_sha256: str = ""
     npm_sha256: str = ""
+    uvx_binary: str = ""
+    uvx_sha256: str = ""
 
 
 def load(path: Path | None) -> dict[str, Approval]:
@@ -46,6 +53,8 @@ def load(path: Path | None) -> dict[str, Approval]:
         required = {"version", "sha256"}
         if name == "node":
             required.update(("nvm_sha256", "npm_sha256"))
+        elif name == "uv":
+            required.update(("binary", "uvx_binary", "uvx_sha256"))
         else:
             required.add("binary")
             if "wrapper" in fields:
@@ -59,7 +68,7 @@ def load(path: Path | None) -> dict[str, Approval]:
                 raise invalid
             if key == "version" and not re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6}){2}", value):
                 raise invalid
-            if key in ("binary", "wrapper") and (
+            if key in ("binary", "wrapper", "uvx_binary") and (
                 not Path(value).is_absolute() or ".." in Path(value).parts or "\0" in value
             ):
                 raise invalid
@@ -86,8 +95,8 @@ def _node(home: Path, pin: Approval) -> bool:
     node = root / "bin/node"
     npm_cli = root / "lib/node_modules/npm/bin/npm-cli.js"
     for command, target in (("node", node), ("npm", npm_cli)):
-        visible = shutil.which(command)
-        if visible and not system.resolves_to(Path(visible), target):
+        entries = system.commands(home, command)
+        if any(not p.is_absolute() or not system.resolves_to(p, target) for p in entries):
             return False
     return (
         files.inspect(home, ".nvm/nvm.sh", pin.nvm_sha256) == "ok"
@@ -119,12 +128,26 @@ def status(home: Path, name: str, approval: Approval | None) -> str | None:
         if not approval:
             return None
         return "external" if _node(home, approval) else "conflict"
+    if name == "uv":
+        if not approval:
+            return None
+        for command, path, digest in (
+            ("uv", Path(approval.binary), approval.sha256),
+            ("uvx", Path(approval.uvx_binary), approval.uvx_sha256),
+        ):
+            entries = system.commands(home, command)
+            if not entries or any(
+                not p.is_absolute() or not system.resolves_to(p, path) for p in entries
+            ):
+                return "conflict"
+            if not _matches(path, digest, native=True):
+                return "conflict"
+        return "external"
 
     # A second executable could take precedence in a new shell when ~/.local/bin
     # is added to PATH. Never install over an unknown command or bless a broken link.
     local = home / ".local/bin" / name
-    commands = {Path(directory) / name for directory in os.get_exec_path()} | {local}
-    visible = {p for p in commands if p.is_symlink() or p.exists()}
+    visible = system.commands(home, name)
     if not approval:
         return "conflict" if visible - {local} else None
     if not visible or any(not p.is_absolute() or not p.is_file() for p in visible):
