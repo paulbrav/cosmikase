@@ -64,8 +64,8 @@ source. Never send other repositories, configuration, logs or session files.
 1. On A, run `python3 -I -u test_handoff.py send`. Capture the digest and
    packet as two separate lines. Detach as soon as `PENDING` appears.
 2. On B, run `python3 -I -u test_handoff.py receive`. Send the digest line,
-   then half the packet without a newline. Detach, reconnect and finish the
-   line. Require `REFUSED`.
+   then half the packet without a newline. Detach, reconnect and send only a
+   newline, omitting the missing bytes. Require `REFUSED`.
 3. Send the complete original packet on one line to B. Keep the resulting
    JSON summary. B checks the exact commit and both Git status columns.
 4. Reconnect to A after at least two seconds. Send `status`. If still pending,
@@ -87,3 +87,5 @@ a second job until the first outcome is known. If the client cannot move the
 thread, resume on the source or start a fresh conversation with a reviewed
 summary and a verified checkout. Keep automatic delegation disabled pending
 the separate [isolation and recovery proof](https://github.com/paulbrav/cosmikase/issues/20).
+
+For each pending task, use the [disconnect checklist](disconnect.md).
