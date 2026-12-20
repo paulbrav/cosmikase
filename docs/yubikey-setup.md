@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # YubiKey Setup for Pop!_OS and SSH
 
 This guide covers two use cases:

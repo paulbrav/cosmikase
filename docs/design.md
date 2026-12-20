@@ -1,80 +1,25 @@
-# Design — First Principles
+# Ownership and recovery
 
-_Last revised 2026-07-16._
+The distribution owns the desktop, login, drivers, firmware, power policy, upgrades and recovery. System Python loads TOML once and builds an ordered set of named resources. The same observations drive plan, install and verify. There is no success cache. A failed transaction can leave completed items behind. Rerunning observes the machine again. A resource removed from a profile is left alone.
 
-Cosmikase serves one sentence:
+## System scope
 
-> Rebuild my daily-driver environment on Pop!_OS 24 / COSMIC in one command, the moment my
-> hardware (HP ZBook Ultra G1a) is fully supported — with my workflows expressed the
-> COSMIC-native way.
+APT owns archive packages. Only missing packages are requested. Refresh errors stop the run. Both simulation and installation use --no-remove. APT can still install dependencies, upgrade packages, start services and run package maintainer scripts. Normal APT logs record the transaction. No distribution upgrade, automatic cleanup, PAM editing, group enrollment or global timer setup is requested by the driver.
 
-One person, one reference machine. Every piece of complexity has to pay rent against that
-sentence. This document records the load-bearing decisions so they are not relitigated by
-accident.
+The desktop and network profiles require explicit vendor opt-in to provision missing resources. Review src/cosmikase/apt.py for the exact key URLs and SHA-256 pins. Keys are scoped to individual deb822 sources via Signed-By. Check for preexisting vendor channels on non-fresh systems. Third-party packages have system privileges. Review the repository and trust its signing authority before selecting it. Signatures authenticate packages, but channels still advance. When keys rotate, independently check the published fingerprint and review the changed checksum. Do not work around a mismatch by disabling authentication.
 
-## Single orchestrator
+Undo by comparing /var/log/apt/history.log with the prior inventory, simulating removal of only newly added packages and reviewing reverse dependencies. Preserve databases and application data first. Remove only the matching cosmikase-<package>.sources in /etc/apt/sources.list.d and corresponding cosmikase-<package> key in /etc/apt/keyrings after the package no longer needs updates. Refresh indexes and check apt-cache policy. Never delete a shared signing key. Restore an independent image to reverse a system upgrade reliably.
 
-chezmoi is the only orchestrator. `install.sh` bootstraps prereqs and the chezmoi binary,
-then `chezmoi init --apply` does everything: it renders the dotfiles **and** runs
-`run_onchange_` scripts that read `cosmikase.yaml` to install apt/flatpak packages, runtimes,
-and CLI tools. The previous shape — Makefile → bash installer → six Ansible invocations →
-chezmoi + a mostly-dead Python package — was four mutually-recursive layers whose terminal act
-was shelling out to chezmoi anyway. Collapsing to one layer keeps ~95% of the value and
-removes an entire class of "which layer owns this?" bugs.
+## User scope
 
-## Manifest honesty
+Flatpaks use a per-user Flathub remote for new installs. Verify with flatpak list --app. Uninstall only newly installed IDs in the corresponding scope and retain data. Keep an existing remote if other applications rely on it.
 
-`cosmikase.yaml` is the spine: a declarative list with per-item `install:` toggles. It carries
-**only keys that code reads** — no decorative `method`/`url`/`args`/`check` metadata, no
-version pins that contradict the installer, no `default` that nothing consumes. If a field is
-in the manifest, a script acts on it. Runtime version pins live where they are used, in the
-`run_onchange_` scripts.
+Only three checked-in files are eligible for publication. A pinned chezmoi renders selected source files in a temporary home. Scripts, external user config and persistent state are outside the operation. The driver compares bytes before using exclusive hard links to publish fresh files. A different existing destination or symlink is a conflict. No automatic replacement, global apply, cleanup or reset. A conflict may be legitimate. Review the diff locally, make a private backup, and move the old path aside only if you choose the new version. To undo, restore the old file or remove only the unchanged generated copy. Restart the shell or sign back in, then verify the behavior. Change themes through COSMIC itself.
 
-## Curated per-app theme files
+User archives are HTTPS downloads with pinned SHA-256 checks. chezmoi, uv and uvx live under ~/.local/bin. nvm.sh, a pinned Node tree and a default alias live under ~/.nvm. Agent packages are installed with that Node version and its npm. npm lifecycle scripts run as the user. Top-level npm versions are pinned, dependency resolution is not a frozen registry snapshot. Rustup is an archive package, with a per-user default toolchain. Individual projects still own their compiler and package locks.
 
-Each theme is a directory of curated, per-app config files (`cursor.json`, `cosmic.ron`,
-`cosmic-term.ron`, `ghostty.conf`, `btop.theme`, `neovim.lua`, …). The theme scripts copy the
-relevant file into place for each app — there is no intermediate palette representation to
-generate from or keep in sync, so a theme's checked-in files are exactly what the runtime
-applies. Wallpapers with a known upstream source are re-fetched from a checksummed manifest
-(`themes/wallpapers.yaml`) rather than committed; the rest ship in-tree under
-`themes/<name>/backgrounds/`. The default theme (nord) is defined in exactly one place:
-`chezmoi/.chezmoi.toml.tmpl`.
+For an intentional tool version change, back up and move aside only conflicting files after checking other users of that runtime. Keep unrelated nvm versions, Rust toolchains and global packages. Prefer the appropriate native uninstall command, then restore saved files and verify from a fresh login. A new profile version must never remove an existing tool silently.
 
-## COSMIC UX layer
+## Boundaries
 
-Workflow muscle memory is expressed the COSMIC-native way: RON atom files under
-`~/.config/cosmic/` for shortcuts and tiling, chezmoi-managed `systemd --user` units and
-autostart entries for automation, all wrapped in template guards so a machine without the
-private tools skips them cleanly. Terminals are cosmic-term (daily) and Ghostty (drop-down
-quick terminal); Kitty and Alacritty are gone.
-
-## Hardware preflight
-
-The hardware gate is a script, not prose. `bin/cosmikase-preflight` prints a PASS/FAIL/WARN
-table (COSMIC session, kernel/webcam-driver, fingerprint, power udev rule, Flathub, disk) and
-runs today on non-COSMIC reference hardware with WARNs. It encodes the real blocker — the
-webcam driver (`amd_capture`, sensor OV05C10, firmware `isp_4_1_1.bin`) merged in mainline
-Linux 7.2, while Pop 24.04 ships 6.17.9 — so "is this machine ready yet?" is answerable in one
-command.
-
-## Private-tools policy
-
-Out-of-repo private tooling (the agent-pick/agent-balance suite, transclip, etc.) is never
-copied into the repo and never leaks a secret or hostname. It is documented by name and restore
-step in `docs/private-tools.md`, and any automation that references it is guarded so public
-machines skip it.
-
-## Deliberately deleted (one line each)
-
-- **Ansible** — its useful logic (pins, install commands) was ported into `run_onchange_`
-  scripts; the orchestration layer added nothing chezmoi couldn't do.
-- **The Python package** (`src/`, TUI, CLI, config loader, RON "validator") — dead facade; a
-  name collision even broke the installer. Only the atomic TOML edit survives as
-  `bin/cosmikase-chezmoi`.
-- **Committed wallpapers and `target/` artifacts** — replaced by a fetch manifest and
-  `.gitignore`; they dominated the packed repo.
-- **116 Hyprland/wlroots theme files** (waybar/mako/hyprland/… ) — zero consumers on COSMIC.
-- **Kitty & Alacritty** — cosmic-term + Ghostty cover the terminal story honestly.
-- **`architecture.md`, `development.md`, `cosmikase-menu.md`, `CHANGELOG.md`** — rotted or
-  ceremonial docs for a one-author repo; the repo had more prose than code.
+No private overlay belongs in this repository. Public configuration knows nothing about account tokens, SSH destinations, browser profiles, proxy endpoints, local MCP state or login secrets. Keep that material and any migration inventory encrypted outside the checkout. Use a disposable guest for the public build. A green resource check is only one part of migration acceptance.

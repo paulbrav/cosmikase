@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # Zellij Terminal Multiplexer
 
 Complete guide to using Zellij in the cosmikase setup.

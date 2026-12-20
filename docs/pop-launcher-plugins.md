@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # Pop Launcher Plugins
 
 This guide covers the launcher plugins in cosmikase: the built-in plugins that ship with the

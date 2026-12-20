@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # Editor Theming Guide
 
 A comprehensive guide to theming Cursor and Antigravity within the cosmikase ecosystem, covering both automated theme switching and manual configuration.

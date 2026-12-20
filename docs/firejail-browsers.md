@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # Running Brave or Firefox inside Firejail on Pop!_OS/Ubuntu
 
 Here’s a sane, step‑by‑step way to run Brave or Firefox inside Firejail on Pop!_OS 24 (Ubuntu 24.04‑based).

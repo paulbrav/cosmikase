@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # Pop!_OS Backup Strategy
 
 Here’s a solid, no-nonsense backup setup for Pop!_OS.

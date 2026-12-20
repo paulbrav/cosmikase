@@ -1,3 +1,5 @@
+> Historical reference for the previous release. Examples and commands may no longer apply. Follow the [current guide](../README.md) for installation.
+
 # COSMIC Desktop Theming Guide
 
 A comprehensive guide to theming the Rust-based COSMIC desktop environment on Pop!_OS 24.x, covering both GUI controls and programmatic configuration via RON files.
