@@ -29,3 +29,7 @@ temporary overlay. The guest has no persistent drive. Poweroff discards the
 changes. Do not run tests/smoke.sh directly with ONLINE enabled.
 
 A successful boot cannot certify a physical laptop, desktop responsiveness, personal logins or restored app data. Test each selected optional profile and the graphical session separately before relying on them. Use the [migration checklist](migration.md).
+
+## Reconnect and checkpoint recovery
+
+The [two-host rehearsal](reconnect.md) separates the offline Git fixture from client-specific conversation handoff and recovery of an existing job.
