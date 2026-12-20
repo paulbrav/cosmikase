@@ -152,7 +152,7 @@ def test_rust_requires_intact_elf_and_never_adopts_existing_toolchain(home, trun
     assert tools.rust_bin(home) == directory
     tools.install(home, "rust")
     assert not tools.rust_verified(home)
-    assert not (home / tools.RUST_RECEIPT).exists()
+    assert not (home / ".rustup/.cosmikase.sha256").exists()
     compiler = directory / "rustc"
     compiler.write_bytes(compiler.read_bytes()[:truncate])
     assert tools.status(home, "rust") == "conflict"
@@ -190,6 +190,53 @@ def test_rust_interruption_receipt_and_drift(home, monkeypatch, change):
     tools.install(home, "rust")
     assert not tools.rust_verified(home)
     assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_rust_receipt_and_toolchain_are_published_together(home, monkeypatch, published):
+    def bootstrap(*command, env):
+        example_toolchain(Path(env["RUSTUP_HOME"]))
+
+    publish = system.publish_directory
+
+    def interrupt(staged_root, destination):
+        assert destination == home / ".rustup"
+        assert not destination.exists()
+        assert (staged_root / ".cosmikase.sha256").is_file()
+        assert tools.rust_verified(staged_root.parent)
+        if published:
+            publish(staged_root, destination)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(system, "run", bootstrap)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(system, "publish_directory", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            tools.install(home, "rust")
+    assert (home / ".rustup").exists() == published
+    assert tools.rust_verified(home) == published
+    tools.install(home, "rust")
+    assert tools.rust_verified(home)
+    assert sorted(home.iterdir()) == [home / ".rustup"]
+
+
+def test_rust_receipt_failure_leaves_no_partial_installation(home, monkeypatch):
+    def bootstrap(*command, env):
+        example_toolchain(Path(env["RUSTUP_HOME"]))
+
+    def fail(stage, relative, data, mode):
+        assert stage.parent == home and relative == ".rustup/.cosmikase.sha256"
+        raise OSError("full")
+
+    monkeypatch.setattr(system, "run", bootstrap)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(tools.files, "publish", fail)
+        with pytest.raises(OSError, match="full"):
+            tools.install(home, "rust")
+    assert not list(home.iterdir())
+    assert tools.status(home, "rust") == "missing"
+    tools.install(home, "rust")
+    assert tools.rust_verified(home)
 
 
 URL = "https://example.invalid/release"

@@ -6,7 +6,6 @@ import json
 import os
 import re
 import struct
-import sys
 import tarfile
 import tempfile
 import tomllib
@@ -299,7 +298,7 @@ def rust_state(home: Path) -> str:
     return "ok" if rust_bin(home) else "conflict"
 
 
-RUST_RECEIPT = ".local/share/cosmikase/rust.sha256"
+RUST_RECEIPT = ".rustup/.cosmikase.sha256"
 
 
 def _receipt(directory: Path) -> bytes:
@@ -340,12 +339,9 @@ def _install_rust(home: Path) -> None:
         directory = rust_bin(stage)
         if directory is None:
             raise Error("Incomplete Rust toolchain")
-        receipt = _receipt(directory)
+        # The toolchain and its receipt must become visible in one operation.
+        files.publish(stage, RUST_RECEIPT, _receipt(directory), 0o600)
         system.publish_directory(staged_root, home / ".rustup")
-    try:
-        files.publish(home, RUST_RECEIPT, receipt, 0o600)
-    except (Error, OSError):
-        print("Rust receipt could not be saved. Verify Rust manually.", file=sys.stderr)
 
 
 def status(home: Path, name: str) -> str:
