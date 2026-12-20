@@ -1,18 +1,48 @@
-# Profile contract
+# Profiles
 
-Each profiles/NAME.toml file contains one or more nonempty lists of strings. Names begin with a lowercase letter and contain only lowercase letters, digits or hyphens. Base is implicit. Duplicate declarations and unknown keys are errors. Selecting the same profile twice is harmless.
+Every choice includes [base](../profiles/base.toml). Run `./cosmikase profiles`
+for the terminal list. In scripted commands, repeat `-p NAME` for each choice.
+
+| Name | What it adds |
+| --- | --- |
+| `base` | Certificates, curl, git, jq, rsync, unzip and SSH client |
+| `development` | Native builds, Git LFS, GitHub CLI, search and debugging utilities, tmux, clipboard tools, Rust, uv and Node.js with npm |
+| `desktop` | COSMIC Terminal and JetBrains Mono |
+| `shell` | Starship, zoxide, fzf and the optional Bash aliases file |
+| `cosmic` | COSMIC window tiling and active hint files |
+| `code` | VS Code from Microsoft APT |
+| `brave` | Brave browser from Brave APT |
+| `network` | Tailscale from its vendor APT source. Enrollment is manual. |
+| `codex`, `claude`, `agy` | Individual agent CLIs. `agents` selects all three. |
+| `containers` | Docker, Compose and Buildx. Package installation may start a daemon. |
+| `podman` | Podman and uidmap, independent of Docker |
+| `research` | SQLite, hyperfine, gdb, strace, valgrind and ffmpeg |
+| `signal`, `obsidian`, `onlyoffice` | Individual Flathub applications. `apps` selects all three. |
+
+Selecting a group and one of its members includes that member only once.
+Choosing a smaller set later leaves every other resource in place.
+
+## Maintainers
+
+Each file in [profiles](../profiles) contains nonempty TOML lists. Names start
+with a lowercase letter and contain only lowercase letters, digits or hyphens.
+Duplicate declarations and unknown keys are errors. The `agents` and `apps`
+aliases expand before loading the individual files.
 
 ```toml
 apt = ["tealdeer", "7zip"]
 flatpak = ["org.gimp.GIMP"]
 ```
 
-| Field | Values |
-|---|---|
-| apt | Native package names, excluding reserved vendor packages and APT option or operation syntax |
+| Field | Valid values |
+| --- | --- |
+| apt | Native package names excluding vendor names and APT operation syntax |
 | vendor | brave-browser, code, tailscale |
-| flatpak | Application IDs, no command-line flags or branch selectors |
-| tools | chezmoi, uv, node, rust, codex, claude, agy |
+| flatpak | Application IDs without flags or branch selectors |
+| tools | uv, node, rust, codex, claude, agy |
 | files | shell, tiling, hint |
 
-Dependencies are automatic. Files need chezmoi. Flatpak IDs require flatpak. Rust needs rustup. No arbitrary shell commands, URLs, environment interpolation or local override files are accepted. Add a small profile for a real workflow and include it in the full guest plan. Use selections that name all desired profiles. Review source changes like code.
+Flatpak IDs add flatpak automatically. Rust requires rustup. The three file
+choices use literal assets with exclusive publication. Arbitrary commands,
+URLs, environment interpolation and local overrides are excluded. When adding
+a profile, update the menu, archive allowlist and guest smoke test together.

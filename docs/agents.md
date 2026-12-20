@@ -1,8 +1,8 @@
 # Check the agent profile after login
 
-This guide covers the candidate branch. The pinned Pop 26 revision
-`e64d91f` provides Codex and Claude only and has no `agent-check` command.
-Check your revision before following these steps.
+Select individual CLIs with `-p codex`, `-p claude` or `-p agy`. Use
+`./cosmikase verify --health` after setup to check only the chosen commands.
+The separate `agent-check` command checks all three.
 
 The optional `agents` profile adds the three native CLIs to base. Node and the
 graphical apps are optional. This recipe targets Pop!_OS 26.04 on x86-64.

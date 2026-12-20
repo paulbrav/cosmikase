@@ -18,7 +18,11 @@ not undo them. Setup keeps your selection and last step in
   was saved, restart [setup](README.md) and choose your options again.
 - **Missing command** — Sign out and back in, then run `./cosmikase verify --health`.
   Check which executable your shell finds with `command -v NAME` and review any
-  previous installation before changing it.
+  previous installation before changing it. A missing Node or Codex launcher
+  can be restored offline if its underlying files still match.
+- **Saved choices** — If setup cannot read its record, check file ownership and
+  permissions. Only the owner should have read or write access. Keep a private
+  backup before moving a damaged record. Use a fresh selection to start again.
 
 ## Undo selected changes
 

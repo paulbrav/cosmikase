@@ -1,42 +1,46 @@
-# Pop!_OS 26.04 installation decision
+# Pop 26 releases
 
-The supported path for a clean amd64 account is the Python redesign at
-[`e64d91f123471a2f7c41a753f119d15357f721b7`](https://github.com/paulbrav/cosmikase/tree/e64d91f123471a2f7c41a753f119d15357f721b7).
-Use the [pinned checkout commands](../README.md#first-use). Select
-`./cosmikase plan`, review its output, then run `./cosmikase install` and
-`./cosmikase verify` with the same profiles. The pin covers the recipe.
-Distribution package versions can advance.
+The [first-use guide](../README.md#first-use) and
+[standalone bundle](https://github.com/paulbrav/cosmikase/releases/tag/pop26-v1.0.0)
+use the same system Python CLI. Start with `./cosmikase setup`.
+The tag pins the installer, manifests and reviewed user archives. APT packages,
+Flatpaks and Rust stable can advance independently.
 
-| Revision | Entry point and ownership | Decision |
-| --- | --- | --- |
-| `master` at [`785d006`](https://github.com/paulbrav/cosmikase/tree/785d006112c04eb16908772ff8448578f1323580) | Pop 24, Make, Ansible and global chezmoi operations | Keep the old checkout intact for existing users. Exclude from the Pop 26 procedure. |
-| `remake/first-principles` at [`77c1cba`](https://github.com/paulbrav/cosmikase/tree/77c1cbae55d62044fa30e69b990aeb7128ffc069) | Pop 24, chezmoi hooks for packages and preferences | Historical reference. Preserve linked files. |
-| `codex/cosmikase-pop26` at `e64d91f` | Pop 26, system Python, strict TOML and named file targets | Reviewed baseline. The old `install.sh` name forwards to the same CLI for compatibility. |
+| Revision | Purpose |
+| --- | --- |
+| `main` | Pop 26 development and the default checkout |
+| `pop26-v1.0.0` | Guided release for ordinary accounts on Pop!_OS 26.04 x86_64 |
+| [Preview 1](https://github.com/paulbrav/cosmikase/releases/tag/pop26-preview.1) | Earlier bundle with implicit shell defaults and grouped application choices |
+| [Pop 24 at 785d006](https://github.com/paulbrav/cosmikase/tree/785d006112c04eb16908772ff8448578f1323580) | Frozen legacy checkout for existing installations |
 
-The [baseline CI run](https://github.com/paulbrav/cosmikase/actions/runs/50569758759)
-passed. A diskless Pop 26.04 generic build 9 rehearsal verified 54 selected
-resources, repeated installation and preserved an edited shell file after
-refusing an overwrite. Hardware, personal recovery and graphical workflows
-require separate [migration checks](migration.md).
+## Moving from the preview
 
-New commits remain candidates until reviewed. Run [the rehearsal](testing.md)
-from a fresh checkout of the exact candidate, record the SHA, selected profiles,
-results and rollback check, then review a pin update separately. Changing the
-default branch or replacing a previous installation requires a release decision.
+Keep the previous directory and any symlink targets intact. Extract the new
+release separately. Choose what you want to manage going forward. Desktop now
+includes the terminal and font. Select `code`, `brave` and `cosmic` separately to
+include those choices. Select `shell` only if you want the bundled shell defaults.
+The old `agents` and `apps` groups still work. Existing chezmoi installations
+are left alone. Managed Node can add in-home command links for a stock login.
+
+## Build a release
+
+Use a clean reviewed commit. Set `RELEASE` in `src/cosmikase/__init__.py` and
+keep the first-use links and archive name in sync. `make bundle` reads a fixed
+list of Git blobs at HEAD. It writes the archive and SHA256SUMS under
+`target/<release>`. Use `OUT=/new/path` for a separate build. It refuses to
+replace a different archive. Do not publish inventories, local configuration,
+machine logs, developer tests or unrelated historical guides.
+
+Run [the checks](testing.md) against the archive. Rebuild from the final
+commit and compare bytes before publishing. After upload, download both assets
+from the tag and run the checksum and plan again.
 
 ## Rollback
 
-1. Before applying, keep the previous checkout, worktrees and symlink targets
-   at their original locations. Record the old revision and package inventory
-   privately. Preserve local edits and an independent backup. Stop on a link
-   or file conflict and inspect it privately.
-2. After a preview only, return to the previous checkout. No rollback command
-   is necessary. For a diskless rehearsal, shut down the guest.
-3. After an installation, preserve new edits first. Restore any deliberately
-   moved files or links from the backup after checking their destinations.
-   Review the APT history and follow [provider recovery](design.md) for
-   newly added packages, user tools and vendor sources. Switching branches
-   does not undo system changes. Never run a legacy installer over the new home.
-4. Start a fresh shell and verify the original symlink targets, local edits and
-   tool versions. If the previous state cannot be established, stop and recover
-   from the verified fallback.
+Before installation, keep an independent backup and a private inventory.
+Cancel before approval to leave the workstation unchanged. After applying,
+check the [recovery guide](../packaging/RECOVERY.md) and
+[provider ownership](design.md) before undoing changes. Switching versions
+does not remove packages or undo APT transactions. Restore older links or
+files only after checking their targets and preserving any newer work.
+Do not run legacy installers over a Pop 26 home.

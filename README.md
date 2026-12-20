@@ -1,81 +1,65 @@
 # Cosmikase
 
-Rebuild the public part of a Pop!_OS 26.04 x86_64 workstation, then prove what is present. A normal account runs the program. Only APT and signed repository setup request sudo.
+Set up a **Pop!_OS 26.04 x86_64** workstation after your first login. Choose the
+tools you want, review the changes and pick up where you left off if a download
+stops. Cosmikase runs as your normal user with the Python shipped by Pop.
 
 ## First use
 
-Use the [reviewed Pop 26 revision](docs/release.md) on a clean account.
-Install Git from the OS if needed. The default branch still contains the
-Pop 24 installer. Choose an unused directory and leave previous checkouts
-and their symlinks in place.
+Download **cosmikase-pop26-v1.0.0.tar.gz** and **SHA256SUMS** from the
+[Pop 26 release](https://github.com/paulbrav/cosmikase/releases/tag/pop26-v1.0.0)
+into an empty directory. Open a terminal there and run
 
 ```bash
-revision=e64d91f123471a2f7c41a753f119d15357f721b7
-git clone --no-checkout --branch codex/cosmikase-pop26 https://github.com/paulbrav/cosmikase.git cosmikase-pop26 &&
-cd cosmikase-pop26 &&
-git checkout --detach "$revision" &&
-git rev-parse HEAD &&
-./cosmikase plan
+sha256sum -c SHA256SUMS &&
+tar -xzf cosmikase-pop26-v1.0.0.tar.gz &&
+cd cosmikase-pop26-v1.0.0 &&
+./cosmikase setup
 ```
 
-Stop if any command failed, the commit differs, or the read-only plan shows
-a conflict. Review the plan and the [rollback steps](docs/release.md#rollback)
-on this page's revision before installing. From the pinned checkout, as the
-same ordinary user, run
+If you already have a fresh Pop 26 checkout, run **`./cosmikase setup`** in it.
+Keep previous checkouts and their symlinks in place. Read the
+[recovery guide](packaging/RECOVERY.md) before installing on a machine you use.
 
-```bash
-./cosmikase install && ./cosmikase verify
-```
+| Starting point | Included |
+| --- | --- |
+| **1 · Minimal** | Git, SSH client, curl, certificates, jq, rsync and unzip |
+| **2 · Developer** | Minimal plus Rust, uv for Python, Node.js, npm, native build tools and command-line utilities |
 
-Start a new interactive Bash shell after installation. The stock shell loads
-the managed `~/.bash_aliases`. Keep personal additions in `~/.bash_aliases.local`.
+Toggle options by name or number. For example, enter `code codex` to add
+VS Code and Codex. Press Enter on an empty line to review, then **i** to install,
+**e** to edit or **q** to cancel. If Pop is updating packages, wait and press **r**
+to recheck. You can select browsers, editors, agents, container engines, apps,
+shell changes and COSMIC preferences independently.
 
-## Choose the workstation
+Review runs offline. After you approve, Cosmikase checks connectivity and asks for
+sudo only for system package changes. New third-party APT sources need separate
+approval. It leaves existing personal files alone and stops on selected conflicts.
 
-Every selection includes base. Repeat the same flags for plan, install and verify. No selection is remembered between runs. The base leaves browsers, developer runtimes and third-party repositories alone.
+## After setup
 
-| Profile | Scope |
-|---|---|
-| base | Git, gh, SSH client, rsync, shell tools, tmux, Starship, pinned chezmoi and Bash aliases |
-| development | Native build tools, just, sccache, rustup, Rust stable on first setup, uv, nvm and Node |
-| desktop | cosmic-term, JetBrains Mono, Brave and VS Code from vendor channels, COSMIC autotiling and active hint |
-| agents | Reviewed pin includes Codex and Claude Code. The candidate adds agy. See [agent checks](docs/agents.md) for login verification and optional desktop apps. |
-| network | Tailscale vendor package. Enrollment is private |
-| containers | Docker engine, Compose v2 and Buildx. Review daemon startup before opting in |
-| podman | Podman and uidmap, independent from Docker |
-| research | SQLite, benchmarking, debugging, media tools |
-| apps | Flatpak and selected Flathub applications |
+Sign out and back in, return to this folder and run **`./cosmikase verify --health`**.
+It checks the selection and tests trusted commands in the new login. Open the
+desktop apps you chose and sign in separately. A reboot is needed if Pop requests it.
 
-```bash
-./cosmikase plan -p development -p desktop -p agents
-```
+| Task | Command |
+| --- | --- |
+| Review unfinished work or repeat a setup | `./cosmikase setup --resume` |
+| See all choices | `./cosmikase profiles` |
+| Preview Developer with only Codex | `./cosmikase setup --dry-run -p development -p codex` |
+| Recheck saved resources without launching tools | `./cosmikase verify` |
 
-After reviewing the additional packages and persistent vendor sources, run
+Setup saves your choices privately. It checks the actual installation on every
+run. Deselecting an option leaves its software and settings untouched.
+[See troubleshooting](docs/troubleshooting.md) for interrupted installs and
+[existing tools](docs/compatible-tools.md) for reviewed external providers.
 
-```bash
-./cosmikase install -p development -p desktop -p agents --allow-vendor-repos
-./cosmikase verify -p development -p desktop -p agents
-```
+## Reference
 
-Vendor opt-in adds persistent APT sources. Read [ownership and recovery](docs/design.md) first. Review any conflicts manually. There is no force option or automatic uninstall. Use [the migration checklist](docs/migration.md) for data and device testing.
+[Commands](docs/cli-reference.md) · [Profiles](docs/configuration-reference.md) ·
+[Ownership](docs/design.md) · [Release and rollback](docs/release.md) ·
+[Testing](docs/testing.md) · [Physical migration](docs/migration.md)
 
-## Candidate checks
-
-Newer branches add [external provider checks](docs/compatible-tools.md),
-[independent preferences and skills](docs/preferences.md) and a
-[disconnect rehearsal](docs/reconnect.md). The [manual job proof](proof/dispatch/README.md)
-uses disposable synthetic work only. These tools are separate from the
-pinned installation procedure above.
-
-## Development
-
-System Python 3.12+ runs the source directly. The Pop 26 image ships 3.14. Use uv, ShellCheck and optionally Cargo for development.
-
-```bash
-make check
-COSMIKASE_RENDER_TEST=1 COSMIKASE_TOOL_TEST=1 make check
-make plugins-test
-make vm-test ISO=/absolute/path/to/pop.iso
-```
-
-See [CLI](docs/cli-reference.md), [profiles](docs/configuration-reference.md), [integration testing](docs/testing.md), [keybindings](docs/keybindings.md), [troubleshooting](docs/troubleshooting.md) and the [implementation plan](docs/plan.md). The Rust launcher workspace is independent. The old theme collection and global menu remain available in Git history at `77c1cba`. Do not run those installers on a migrated home.
+Cosmikase configures an installed OS. You remain in control of disks, backups,
+account enrollment and private data. The [Pop 24 installer](https://github.com/paulbrav/cosmikase/tree/785d006112c04eb16908772ff8448578f1323580)
+is archived for existing checkouts. Keep it separate from Pop 26.

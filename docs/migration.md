@@ -14,7 +14,7 @@ Use a separate, encrypted private runbook for identifiers and recovery keys. Thi
 ## Install and verify the public baseline
 
 - [ ] Shut down. Physically disconnect the old disk. Fit the new internal disk and identify it by model, serial and size. Stop on ambiguity. Use the verified USB installer, encryption and an independently stored unlock secret. Match the original user path and IDs. Confirm independent boot and password login before configuring biometrics.
-- [ ] Review the pinned source revision. Run plan, install and verify with identical profile selections. Repeat install. Confirm new terminals find the intended tools and projects honor their runtime pins. Build a representative public project before importing private overlays. Keep older distribution compatibility builds in their own container or CI environment.
+- [ ] Verify the release checksum. Run `./cosmikase setup`, review your choices and install. After login run `./cosmikase verify --health`, then `./cosmikase setup --resume` to confirm a repeat needs no changes. Confirm new terminals find the intended tools and projects honor their runtime pins. Build a representative public project before importing private overlays. Keep older distribution compatibility builds in their own container or CI environment.
 - [ ] Record the original disk identity before attaching the enclosure. Use read-only block and LUKS access. Check LVM identifiers and restrict activation to the intended old volume. For clean ext4 use a read-only mount without journal replay. If dirty, ambiguous or colliding, work on an independent clone. Never repair or rename the fallback disk.
 
 ## Restore privately

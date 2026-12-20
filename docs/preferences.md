@@ -12,11 +12,11 @@ does not establish trust.
 | File or directory | Writer |
 | --- | --- |
 | `~/.profile`, `~/.bashrc`, personal shell files | User, starting with distribution defaults |
-| `~/.bash_aliases` | Base profile via its limited chezmoi render. Existing edits remain a conflict |
+| `~/.bash_aliases` | Optional `shell` profile. Existing edits block that choice only |
 | `~/.local/share/cosmikase/node.bash` | Development profile for managed Node |
 | `~/.bash_aliases.local` and private includes | User. This is where local overrides take precedence |
 | `~/.local/share/cosmikase/preferences/dotfiles/current` | Preferences command, selected dotfiles revision |
-| `~/.config/cosmic/com.system76.CosmicComp/v1/{active_hint,autotile}` | Desktop profile seeds missing defaults. After user changes, COSMIC owns preferences and the installer reports drift without overwriting |
+| `~/.config/cosmic/com.system76.CosmicComp/v1/{active_hint,autotile}` | Optional `cosmic` profile seeds missing defaults. After user changes, COSMIC owns preferences and the installer reports drift without overwriting |
 | All other COSMIC preferences, themes and shortcuts | COSMIC |
 | `~/.agents/skills/NAME` | Preferences command only for a selected, previously unowned name |
 | `~/.claude/skills/NAME`, `~/.codex/skills/NAME` | Optional links to the canonical skill. Existing compatible links stay user-owned |

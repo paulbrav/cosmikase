@@ -11,7 +11,7 @@ A plan checks the selected resources again every time. No approval is saved in
 the checkout or inferred from a command name. Back up existing files before
 changing anything. Never remove a wrapper, key or source to silence a conflict.
 
-## Agent tools and nvm
+## Agent tools, uv and nvm
 
 Use a private TOML file outside Git when a trusted provider already supplies a
 tool. Review the provider, architecture, version, release digests and any
@@ -47,6 +47,13 @@ sha256 = "<native executable digest>"
 wrapper = "/opt/example/bin/reviewed-launcher"
 wrapper_sha256 = "<launcher digest>"
 
+[uv]
+version = "0.11.15"
+binary = "/opt/example/bin/uv"
+sha256 = "<uv executable digest>"
+uvx_binary = "/opt/example/bin/uvx"
+uvx_sha256 = "<uvx executable digest>"
+
 [node]
 version = "24.25.0"
 sha256 = "<node executable digest>"
@@ -65,6 +72,7 @@ major version.
 | `claude` | 2.1.353 |
 | `agy` | 1.6.1 |
 | `node` | 24.24.0 |
+| `uv` and `uvx` | 0.11.15 |
 
 - For a native CLI, all matching entries on PATH and in `~/.local/bin` must
   resolve to the reviewed x86-64 ELF executable. For a wrapper, add both
@@ -72,6 +80,9 @@ major version.
   The reviewer must verify that it uses the declared binary directly.
   Dynamic dispatch, shell aliases and private wrapper configuration cannot be
   verified by these checks. Review them separately after login.
+- For uv, review both the native uv and uvx binaries. All visible command
+  entries must resolve to the declared pair. Unreviewed PATH entries block
+  installation to avoid replacing a working tool with a higher-priority one.
 - For nvm, use `~/.nvm`, a literal default alias such as `v24.25.0` followed
   by a newline, and the exact `versions/node/v24.25.0` directory. Check
   `bin/node` and `lib/node_modules/npm/bin/npm-cli.js` under that directory.
