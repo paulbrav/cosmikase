@@ -10,6 +10,14 @@ from pathlib import Path
 from .model import Error
 
 
+def resolves_to(path: Path, expected: Path) -> bool:
+    """Compare a live target to a canonical path. Python 3.12 raises RuntimeError on loops."""
+    try:
+        return path.resolve(strict=True) == expected
+    except (OSError, RuntimeError):
+        return False
+
+
 def target() -> bool:
     info = platform.freedesktop_os_release()
     return (
