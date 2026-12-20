@@ -22,13 +22,40 @@ workload, code digest, policy, OS, architecture, Python version and guest sessio
 Each completed test records its exit code, PASS or FAIL and output digest.
 Neither a changed snapshot nor another guest can resume that ID.
 
+## Worker isolation
+
+[Issue #19](https://github.com/paulbrav/cosmikase/issues/19) uses the disposable
+KVM boundary retained after #18. An operator must review and provision the
+guest image separately. The client cannot select a different policy or allow
+new destinations. Keep the review, image and channel outside the workload.
+The receiver pins the guard digest. The guard pins the fixture digest.
+Re-review both before changing a pin.
+
+The guest runs a mandatory preflight before accepting requests. It uses a
+temporary input, eight mock protected files and two live loopback listeners.
+Both connections must be refused by default. One separate test process gets
+permission to connect to the first listener only. A third process must be
+denied both again. The check verifies actual listener queues and unchanged
+sentinels, then removes the files and closes the listeners.
+
+A fresh worker applies [Landlock](https://docs.kernel.org/6.8/userspace-api/landlock.html)
+and a [seccomp allowlist](https://man7.org/linux/man-pages/man3/seccomp_rule_add.3.html)
+before importing the fixture. It has read access to the fixture and input,
+a per-job scratch directory and an output pipe. No socket creation or connect
+call is allowed in the worker. It inherits no credentials or controller channel.
+The receiver accepts only the expected test output. Unexpected output is
+discarded and the job marked lost.
+
 ## Rehearse
 
-Use a disposable Linux VM with a private serial channel and no host directories,
-persistent disks, network, credentials or accelerators. Supply only `main.py`
-and `check.py` from the same revision as the client alongside Python 3.12+
-and its standard library. Configure the guest to run the following from the
-read-only code directory as UID 65534 with cleared groups and no new privileges.
+Use a disposable x86-64 Linux guest with a private serial channel, Landlock
+ABI 4 or later, `libseccomp.so.2` and Python 3.12+ with its standard library.
+Expose only an active loopback interface to the receiver. Exclude persistent
+disks, host homes, agent histories, signing keys, forwarded sockets, input
+devices and GPUs. Install `main.py`, `check.py` and `policy.py` from the same
+reviewed revision in a root-owned directory. The files and directory must be
+read-only to the receiver. Run the following as UID and GID 65534 with
+supplementary groups cleared and `no_new_privs` set.
 Provide a fresh writable guest `/tmp`, raw serial stdin and stdout with echo
 disabled and no other console output on that channel.
 
@@ -92,7 +119,13 @@ with one launch each. Active cancellation returned signal 9. The interrupted
 packet created no job. The source remained unchanged. The guest was shut down
 and the channel removed.
 
+The rehearsal also passed with Landlock ABI 4 and libseccomp 2.5.5 enabled.
+The preflight confirmed the deny, allow and revoke sequence, denied reads
+of all eight protected files, preserved the original input, denied undeclared
+writes and allowed scratch writes. In a separate guest missing libseccomp,
+startup exited 2 before creating any job directory. No credential was required.
+
 This verifies separate host and guest kernels and real client disconnect.
 Physical laptop suspension, a second physical machine, recovery after losing
-the guest and the full policy and teardown checks in #19 and #20 remain
+the guest and the complete private transport and teardown checks in #20 remain
 unverified. Keep the proof restricted to synthetic data.

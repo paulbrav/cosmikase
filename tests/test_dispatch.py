@@ -14,7 +14,10 @@ from cosmikase.model import ROOT
 @pytest.fixture
 def dispatch(monkeypatch):
     monkeypatch.syspath_prepend(ROOT)
-    return importlib.import_module("proof.dispatch.main")
+    module = importlib.import_module("proof.dispatch.main")
+    # Only the separate disposable-guest rehearsal can prove enforcement.
+    monkeypatch.setattr(module, "enforceable", lambda: True)
+    return module
 
 
 def git(repo, *args):
@@ -124,7 +127,8 @@ def test_staged_snapshot_identity_and_cancel(dispatch, tmp_path):
     assert not (receiver.root / "work").exists()
 
 
-def test_unexpected_worker_loss_is_terminal(dispatch, tmp_path):
+def test_unexpected_worker_loss_is_terminal(dispatch, tmp_path, monkeypatch):
+    monkeypatch.setattr(dispatch, "guard_command", lambda mode: ["/usr/bin/sleep", "5"])
     receiver = dispatch.Receiver(tmp_path / "guest")
     revision = "e" * 40
     job = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
@@ -192,7 +196,8 @@ def test_transfer_is_an_allowlist_and_changed_snapshot_is_refused(
         assert calls == [("hello",)]
 
 
-def test_busy_worker_and_retry_never_launch_twice(dispatch, tmp_path):
+def test_busy_worker_and_retry_never_launch_twice(dispatch, tmp_path, monkeypatch):
+    monkeypatch.setattr(dispatch, "guard_command", lambda mode: ["/usr/bin/sleep", "5"])
     receiver = dispatch.Receiver(tmp_path / "guest")
     revision = "a" * 40
     first = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
@@ -250,7 +255,10 @@ def test_terminal_result_matches_frozen_input(dispatch, answer):
         dispatch.verified({**record, **opposite}, opposite["job"], {})
 
 
-def test_replaying_a_valid_old_record_or_removing_it_never_restarts(dispatch, tmp_path):
+def test_replaying_a_valid_old_record_or_removing_it_never_restarts(
+    dispatch, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(dispatch, "guard_command", lambda mode: ["/usr/bin/sleep", "5"])
     receiver = dispatch.Receiver(tmp_path / "guest")
     revision = "a" * 40
     job = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
@@ -266,3 +274,45 @@ def test_replaying_a_valid_old_record_or_removing_it_never_restarts(dispatch, tm
     with pytest.raises(dispatch.Refused):
         receiver.handle(["submit", job, revision, "42"])
     assert receiver.active is None
+
+
+def test_guard_absence_or_change_prevents_guest_start(dispatch, tmp_path, monkeypatch):
+    root = tmp_path / "jobs"
+    monkeypatch.setattr(dispatch, "enforceable", lambda: False)
+    with pytest.raises(dispatch.Refused, match="policy unavailable"):
+        dispatch.Receiver(root)
+    replacement = tmp_path / "policy.py"
+    replacement.write_text("raise SystemExit(0)")
+    monkeypatch.setattr(dispatch, "GUARD", replacement)
+    with pytest.raises(dispatch.Refused, match="unapproved policy"):
+        dispatch.Receiver(root)
+    assert not root.exists()
+
+
+def test_unapproved_endpoints_and_workloads_never_launch(dispatch, tmp_path):
+    receiver = dispatch.Receiver(tmp_path / "guest")
+    for option in ["allow", "deny", "shell", "network", "another-workload"]:
+        with pytest.raises(dispatch.Refused):
+            dispatch.guard_command(option)
+        with pytest.raises(dispatch.Refused):
+            receiver.handle([option, "b" * 64])
+    with pytest.raises(dispatch.Refused, match="unknown job"):
+        receiver.handle(["run", "a" * 64])
+    assert not list(receiver.root.iterdir())
+    assert receiver.active is None
+
+
+def test_unexpected_output_is_discarded_before_recording(dispatch, tmp_path, monkeypatch):
+    secret = "MOCK-CREDENTIAL"
+    monkeypatch.setattr(dispatch, "guard_command", lambda mode: ["/usr/bin/printf", secret])
+    receiver = dispatch.Receiver(tmp_path / "guest")
+    revision = "e" * 40
+    job = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
+    receiver.handle(["submit", job, revision, "42"])
+    assert receiver.active
+    receiver.active.wait(timeout=5)
+    record = receiver.handle(["result", job])
+    assert record["state"] == "lost" and record["log"] == ""
+    assert secret not in json.dumps(record)
+    assert secret not in (receiver.root / job).read_text()
+    assert not (receiver.root / "work").exists()
