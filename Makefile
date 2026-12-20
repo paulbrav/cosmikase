@@ -12,7 +12,7 @@ lint:
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
 	uv run --locked ty check
-	shellcheck cosmikase install.sh tests/*.sh
+	shellcheck cosmikase install.sh tests/*.sh proof/isolation/guest.sh
 test:
 	uv run --locked pytest -q
 check: lint test

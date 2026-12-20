@@ -4,18 +4,31 @@ Rebuild the public part of a Pop!_OS 26.04 x86_64 workstation, then prove what i
 
 ## First use
 
-On a clean account, install Git from the OS if needed. Check out the redesign explicitly while the default branch is still on the old installer.
+Use the [reviewed Pop 26 revision](docs/release.md) on a clean account.
+Install Git from the OS if needed. The default branch still contains the
+Pop 24 installer. Choose an unused directory and leave previous checkouts
+and their symlinks in place.
 
 ```bash
-git clone --branch codex/cosmikase-pop26 https://github.com/paulbrav/cosmikase.git
-cd cosmikase
-git rev-parse HEAD
+revision=e64d91f123471a2f7c41a753f119d15357f721b7
+git clone --no-checkout --branch codex/cosmikase-pop26 https://github.com/paulbrav/cosmikase.git cosmikase-pop26 &&
+cd cosmikase-pop26 &&
+git checkout --detach "$revision" &&
+git rev-parse HEAD &&
 ./cosmikase plan
-./cosmikase install
-./cosmikase verify
 ```
 
-Review the commit and plan before installing. For a repeatable rehearsal, record the commit and check it out detached on the next machine. Start a new interactive Bash shell after installation. The stock shell loads the managed `~/.bash_aliases`. Keep personal additions in `~/.bash_aliases.local`.
+Stop if any command failed, the commit differs, or the read-only plan shows
+a conflict. Review the plan and the [rollback steps](docs/release.md#rollback)
+on this page's revision before installing. From the pinned checkout, as the
+same ordinary user, run
+
+```bash
+./cosmikase install && ./cosmikase verify
+```
+
+Start a new interactive Bash shell after installation. The stock shell loads
+the managed `~/.bash_aliases`. Keep personal additions in `~/.bash_aliases.local`.
 
 ## Choose the workstation
 
@@ -26,7 +39,7 @@ Every selection includes base. Repeat the same flags for plan, install and verif
 | base | Git, gh, SSH client, rsync, shell tools, tmux, Starship, pinned chezmoi and Bash aliases |
 | development | Native build tools, just, sccache, rustup, Rust stable on first setup, uv, nvm and Node |
 | desktop | cosmic-term, JetBrains Mono, Brave and VS Code from vendor channels, COSMIC autotiling and active hint |
-| agents | Pinned Codex and Claude Code native CLI packages. No sign-in or account import |
+| agents | Reviewed pin includes Codex and Claude Code. The candidate adds agy. See [agent checks](docs/agents.md) for login verification and optional desktop apps. |
 | network | Tailscale vendor package. Enrollment is private |
 | containers | Docker engine, Compose v2 and Buildx. Review daemon startup before opting in |
 | podman | Podman and uidmap, independent from Docker |
@@ -35,11 +48,24 @@ Every selection includes base. Repeat the same flags for plan, install and verif
 
 ```bash
 ./cosmikase plan -p development -p desktop -p agents
+```
+
+After reviewing the additional packages and persistent vendor sources, run
+
+```bash
 ./cosmikase install -p development -p desktop -p agents --allow-vendor-repos
 ./cosmikase verify -p development -p desktop -p agents
 ```
 
 Vendor opt-in adds persistent APT sources. Read [ownership and recovery](docs/design.md) first. Review any conflicts manually. There is no force option or automatic uninstall. Use [the migration checklist](docs/migration.md) for data and device testing.
+
+## Candidate checks
+
+Newer branches add [external provider checks](docs/compatible-tools.md),
+[independent preferences and skills](docs/preferences.md) and a
+[disconnect rehearsal](docs/reconnect.md). The [manual job proof](proof/dispatch/README.md)
+uses disposable synthetic work only. These tools are separate from the
+pinned installation procedure above.
 
 ## Development
 

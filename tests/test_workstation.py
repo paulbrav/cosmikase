@@ -188,7 +188,7 @@ def test_flatpak_package_observed(monkeypatch, tmp_path):
     monkeypatch.setattr(flatpak, "observe", lambda names: {"org.foo.Bar": "ok"})
     monkeypatch.setattr(system, "installed", lambda: {})
     item = Item("flatpak", "org.foo.Bar")
-    assert cli.observe([item], tmp_path) == {item: "ok"}
+    assert cli.observe([item], tmp_path) == {item: "managed"}
 
 
 def test_apt_exact_status(monkeypatch):

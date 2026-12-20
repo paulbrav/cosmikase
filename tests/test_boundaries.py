@@ -102,7 +102,7 @@ def test_existing_package_without_source(monkeypatch, tmp_path):
         (flatpak.URL, "disabled", "user", "flathub", "conflict"),
         (flatpak.URL, "", "user", "elsewhere", "conflict"),
         (flatpak.URL, "", "user", "flathub", "ok"),
-        (flatpak.URL, "", "system", "flathub", "ok"),
+        (flatpak.URL, "", "system", "flathub", "external"),
         (flatpak.URL, "", "both", "flathub", "conflict"),
     ],
 )
