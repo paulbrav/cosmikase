@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from cosmikase import apt, cli, files, flatpak, system, tools
-from cosmikase.model import ROOT, Error, Item, load
+from cosmikase.model import ROOT, Error, Item, expand, load
 
 
 @pytest.mark.parametrize(
@@ -23,6 +23,7 @@ from cosmikase.model import ROOT, Error, Item, load
         "apt = ['brave-browser']",
         "flatpak = ['bad name']",
         "tools = ['shell']",
+        "tools = ['chezmoi']",
         "files = ['../.ssh/config']",
         "vendor = ['random']",
         "aptt = ['git']",
@@ -37,21 +38,62 @@ def test_invalid_manifest(tmp_path, bad):
 
 
 def test_real_profiles():
-    selection = load([p.stem for p in (ROOT / "profiles").glob("*.toml")])
+    profiles = {p.stem for p in (ROOT / "profiles").glob("*.toml")}
+    selection = load(sorted(profiles))
     assert len(selection) == len(set(selection))
+    assert all(i.kind == "apt" for i in load([]))
+    assert Item("apt", "starship") not in load([])
+    assert Item("tools", "chezmoi") not in selection
     assert Item("apt", "tldr") not in selection
     assert Item("tools", "node") not in load(["agents"])
-    assert Item("tools", "rust") not in load([])
-    assert Item("tools", "chezmoi") in load([])
-    assert not any(i.kind == "vendor" for i in load([]))
+    packages = load(sorted(profiles - {"shell", "cosmic"}))
+    assert not any(i.kind == "files" for i in packages)
+    assert Item("tools", "rust") in packages
     assert selection.index(Item("tools", "node")) < selection.index(Item("tools", "claude"))
     with pytest.raises(Error):
         load(["../base"])
 
 
+@pytest.mark.parametrize(
+    "profile,extra",
+    [
+        ("desktop", {"apt/fonts-jetbrains-mono", "apt/cosmic-term"}),
+        ("cosmic", {"files/tiling", "files/hint"}),
+        ("shell", {"apt/fzf", "apt/zoxide", "apt/starship", "files/shell"}),
+        ("code", {"vendor/code"}),
+        ("brave", {"vendor/brave-browser"}),
+        ("codex", {"tools/codex"}),
+        ("claude", {"tools/claude"}),
+        ("agy", {"tools/agy"}),
+        ("obsidian", {"apt/flatpak", "flatpak/md.obsidian.Obsidian"}),
+        ("onlyoffice", {"apt/flatpak", "flatpak/org.onlyoffice.desktopeditors"}),
+        ("signal", {"apt/flatpak", "flatpak/org.signal.Signal"}),
+    ],
+)
+def test_independent_additions(profile, extra):
+    base = {item.label for item in load([])}
+    assert {item.label for item in load([profile])} == base | extra
+
+
+def test_legacy_groups_expand_once():
+    groups = ["base", "agents", "agy", "apps", "agents", "obsidian"]
+    individual = ["codex", "claude", "agy", "obsidian", "onlyoffice", "signal"]
+    assert expand(groups) == individual
+    assert load(groups) == load(individual)
+    assert load(["apps"]) == load(individual[3:])
+    assert load(["agents"]) == load(individual[:3])
+
+
+def test_duplicate_declarations_across_profiles(tmp_path):
+    for profile in ("base", "extra"):
+        (tmp_path / f"{profile}.toml").write_text('apt = ["git"]')
+    with pytest.raises(Error, match="Duplicate declaration"):
+        load(["extra"], tmp_path)
+
+
 def test_public_scope():
     paths = {files.source(name) for name in files.FILES}
-    assert paths == {p for p in (ROOT / "chezmoi").rglob("*") if p.is_file()}
+    assert paths == {p for p in (ROOT / "assets").rglob("*") if p.is_file()}
     assert all(p.is_file() and not p.is_symlink() for p in paths)
     assert all(p.read_text().strip() == "true" for p in paths if p.name != "dot_bash_aliases")
 
@@ -144,7 +186,7 @@ def test_cli_preview_does_not_bootstrap(tmp_path):
             check=True,
         )
         if args[0] == "cosmikase":
-            assert json.loads(result.stdout)["resources"]["files/shell"] == "missing"
+            assert "files/shell" not in json.loads(result.stdout)["resources"]
     assert list(tmp_path.iterdir()) == []
 
 

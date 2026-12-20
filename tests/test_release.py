@@ -33,7 +33,11 @@ def test_preview_preserves_previous_checkout_and_link(tmp_path):
     link = tmp_path / ".bash_aliases"
     link.symlink_to(target)
     for args in (["plan"], ["install", "--dry-run"]):
-        result = run_cli(tmp_path, *args)
+        packages = run_cli(tmp_path, *args, "-p", "containers")
+        assert packages.returncode == 0
+        assert "apt/docker.io" in packages.stdout
+        assert "files/shell" not in packages.stdout
+        result = run_cli(tmp_path, *args, "-p", "shell")
         assert result.returncode == 1
         assert any(
             row.split()[:2] == ["conflict", "files/shell"] for row in result.stdout.splitlines()

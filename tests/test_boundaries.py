@@ -20,7 +20,9 @@ def test_selected_python_runs_entrypoint(tmp_path):
         capture_output=True,
         text=True,
     )
-    assert json.loads(run.stdout)["resources"]["tools/chezmoi"] == "missing"
+    resources = json.loads(run.stdout)["resources"]
+    assert "apt/git" in resources
+    assert "tools/chezmoi" not in resources
 
 
 @pytest.mark.parametrize("location", [".rustup", ".rustup/settings.toml", ".rustup/toolchains"])
@@ -61,7 +63,7 @@ def test_unowned_user_tool(tmp_path, tool, path):
 
 def test_source_link_refused(monkeypatch, tmp_path):
     monkeypatch.setattr(files, "ROOT", tmp_path)
-    src = tmp_path / "chezmoi"
+    src = tmp_path / "assets"
     src.mkdir()
     (tmp_path / "private").write_text("private")
     (src / "dot_bash_aliases").symlink_to(tmp_path / "private")

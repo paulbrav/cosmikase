@@ -1,16 +1,15 @@
-"""Stage only declared chezmoi files and publish them without replacing user data."""
+"""Publish selected literal assets without replacing user data."""
 
 import hashlib
 import os
 import tempfile
 from pathlib import Path
 
-from . import system
 from .model import FILES, ROOT, Error
 
 
 def source(name: str) -> Path:
-    path = ROOT / "chezmoi" / ("dot_" + FILES[name][1:])
+    path = ROOT / "assets" / ("dot_" + FILES[name][1:])
     if not path.is_file() or path.resolve() != path:
         raise Error(f"Invalid source for {name}")
     return path
@@ -54,32 +53,6 @@ def publish(home: Path, relative: str, data: bytes, mode: int) -> None:
 
 
 def apply(home: Path, names: list[str]) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        src = root / "source"
-        dst = root / "destination"
-        dst.mkdir()
-        config = root / "config.toml"
-        config.touch()
-        for name in names:
-            path = src / source(name).relative_to(ROOT / "chezmoi")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(source(name).read_bytes())
-        system.run(
-            str(home / ".local/bin/chezmoi"),
-            "--config",
-            str(config),
-            "--source",
-            str(src),
-            "--destination",
-            str(dst),
-            "apply",
-            "--exclude",
-            "scripts",
-            env=system.clean_env(dst),
-        )
-        for name in names:
-            if status(dst, name) != "ok":
-                raise Error(f"Unexpected chezmoi output: {name}")
-        for name in names:
-            publish(home, FILES[name], (dst / FILES[name]).read_bytes(), 0o644)
+    assets = {FILES[name]: source(name).read_bytes() for name in names}
+    for relative, data in assets.items():
+        publish(home, relative, data, 0o644)

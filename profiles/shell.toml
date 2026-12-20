@@ -1,0 +1,2 @@
+apt = ["fzf", "zoxide", "starship"]
+files = ["shell"]
