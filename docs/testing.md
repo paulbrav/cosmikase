@@ -1,6 +1,6 @@
 # Rehearsal
 
-Run make check on a clean checkout. The offline tests stub mutable providers. Set COSMIKASE_RENDER_TEST=1 and COSMIKASE_TOOL_TEST=1 to also fetch verified artifacts, render actual dotfiles and exercise Node and npm in temporary homes. Rust checks use make plugins-test.
+Run make check on a clean checkout. The offline tests stub mutable providers. Set COSMIKASE_RENDER_TEST=1 and COSMIKASE_TOOL_TEST=1 to also fetch verified artifacts, render actual dotfiles and exercise Node and npm and validate native Codex and Claude bundles in temporary homes. Rust checks use make plugins-test.
 
 ## Live guest
 
@@ -9,8 +9,10 @@ Obtain [System76's generic build 9](https://iso.pop-os.org/26.04/amd64/generic/9
 ```bash
 make vm-test ISO=/absolute/path/to/pop.iso
 ONLINE=1 make vm-test ISO=/absolute/path/to/pop.iso
+ONLINE=1 EXTENDED=1 make vm-test ISO=/absolute/path/to/pop.iso
+ONLINE=1 APPS=1 make vm-test ISO=/absolute/path/to/pop.iso
 ```
 
-Default mode is offline and checks platform, inventory, every profile plan and dry-run. Online mode adds user-mode networking, installs the base inside the guest, verifies, repeats and tests refusal to overwrite an edited file. The guest has no persistent drive. Poweroff discards the changes. Do not run tests/smoke.sh directly with ONLINE enabled.
+Default mode is offline and checks platform, inventory, every profile plan and dry-run. Online mode adds user-mode networking, installs the base inside the guest, verifies, repeats and tests refusal to overwrite an edited file. EXTENDED selects every profile except apps, including opt-in third-party APT repositories, and exercises the actual runtime commands. APPS adds the Flathub profile. Either flag uses 24 GiB guest memory to accommodate the temporary overlay. The guest has no persistent drive. Poweroff discards the changes. Do not run tests/smoke.sh directly with ONLINE enabled.
 
 A successful boot cannot certify a physical laptop, desktop responsiveness, personal logins or restored app data. Test each selected optional profile and the graphical session separately before relying on them. Use the [migration checklist](migration.md).

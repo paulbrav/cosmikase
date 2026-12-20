@@ -32,12 +32,24 @@ class Archive:
 
     def install(self, home: Path) -> None:
         data = system.download(self.url, self.digest)
+        wanted = {member: (destination, digest) for member, destination, digest in self.members}
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            for member, destination, _ in self.members:
-                stream = archive.extractfile(member)
+            for entry in archive:
+                if entry.name not in wanted:
+                    continue
+                destination, digest = wanted.pop(entry.name)
+                if not entry.isfile():
+                    raise Error(f"Unexpected archive entry: {entry.name}")
+                stream = archive.extractfile(entry)
                 if stream is None:
-                    raise Error(f"Missing archive member {member}")
-                files.publish(home, destination, stream.read(), 0o755)
+                    raise Error(f"Missing archive member: {entry.name}")
+                payload = stream.read()
+                if hashlib.sha256(payload).hexdigest() != digest:
+                    raise Error(f"Unexpected archive contents: {entry.name}")
+                files.publish(home, destination, payload, 0o755)
+                del payload
+        if wanted:
+            raise Error(f"Missing archive entries: {sorted(wanted)}")
 
 
 def combine(states: list[str]) -> str:

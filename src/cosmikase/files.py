@@ -17,6 +17,8 @@ def source(name: str) -> Path:
 
 
 def inspect(home: Path, relative: str, expected: str, executable: bool = False) -> str:
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        raise Error("Invalid destination")
     path = home
     for part in Path(relative).parts:
         path = path / part
