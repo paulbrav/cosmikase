@@ -132,6 +132,11 @@ NVM_PROFILE = ".local/share/cosmikase/node.bash"
 
 
 def node_status(home: Path) -> str:
+    # An upstream checkout owns its own activation, even if every release pin matches.
+    nvm = home / ".nvm"
+    git = nvm / ".git"
+    if nvm.is_symlink() or git.is_symlink() or git.exists():
+        return "conflict"
     state = files.inspect(
         home,
         NODE_DIR + "/bin/node",
@@ -152,10 +157,8 @@ def node_status(home: Path) -> str:
         != "ok"
     ):
         return "conflict"
-    if state == "missing" and (
-        (home / ".nvm/.git").exists() or (target.parent.is_dir() and any(target.parent.iterdir()))
-    ):
-        # An existing nvm checkout or unrelated runtime requires review.
+    if state == "missing" and target.parent.is_dir() and any(target.parent.iterdir()):
+        # An unrelated runtime requires review.
         return "conflict"
     return combine(
         [

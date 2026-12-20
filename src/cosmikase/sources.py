@@ -5,6 +5,8 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
+from . import system
+
 KEYRINGS = (Path("/etc/apt/keyrings"), Path("/usr/share/keyrings"))
 
 
@@ -84,7 +86,7 @@ def compatible(fields: dict[str, str], url: str, suite: str, digest: str) -> boo
     return (
         key.parent in KEYRINGS
         and key.suffix in (".gpg", ".asc")
-        and key.resolve() == key
+        and system.resolves_to(key, key)
         and key.is_file()
         and hashlib.sha256(key.read_bytes()).hexdigest() == digest
     )

@@ -77,7 +77,8 @@ major version.
   `bin/node` and `lib/node_modules/npm/bin/npm-cli.js` under that directory.
   The `bin/npm` symlink must still point to the npm script. Any active node
   and npm commands must agree with the reviewed selection. Your shell
-  continues to own activation. No nvm hook is installed for an external tool.
+  continues to own activation. A Git checkout of nvm requires explicit review
+  even if the versions match. No nvm hook is installed for an external tool.
 
 When the provider updates, review the new release and adjust the private
 approval. To undo an approval, omit that table and re-run the plan. Restore

@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import files, tools
+from . import files, system, tools
 from .model import Error
 
 # Compare the version attested during review without launching an unknown command.
@@ -68,7 +68,7 @@ def load(path: Path | None) -> dict[str, Approval]:
 
 
 def _matches(path: Path, digest: str, *, native: bool) -> bool:
-    if path.resolve() != path or not path.is_file() or not os.access(path, os.X_OK):
+    if not system.resolves_to(path, path) or not path.is_file() or not os.access(path, os.X_OK):
         return False
     with path.open("rb") as stream:
         if native:
@@ -83,9 +83,11 @@ def _node(home: Path, pin: Approval) -> bool:
     version = "v" + pin.version
     root = home / ".nvm" / "versions/node" / version
     npm = root / "bin/npm"
-    for command in ("node", "npm"):
+    node = root / "bin/node"
+    npm_cli = root / "lib/node_modules/npm/bin/npm-cli.js"
+    for command, target in (("node", node), ("npm", npm_cli)):
         visible = shutil.which(command)
-        if visible and Path(visible).resolve() != (root / "bin" / command).resolve():
+        if visible and not system.resolves_to(Path(visible), target):
             return False
     return (
         files.inspect(home, ".nvm/nvm.sh", pin.nvm_sha256) == "ok"
@@ -93,10 +95,10 @@ def _node(home: Path, pin: Approval) -> bool:
             home, ".nvm/alias/default", hashlib.sha256(f"{version}\n".encode()).hexdigest()
         )
         == "ok"
-        and _matches(root / "bin/node", pin.sha256, native=True)
+        and _matches(node, pin.sha256, native=True)
         and npm.is_symlink()
         and os.readlink(npm) == "../lib/node_modules/npm/bin/npm-cli.js"
-        and _matches(root / "lib/node_modules/npm/bin/npm-cli.js", pin.npm_sha256, native=False)
+        and _matches(npm_cli, pin.npm_sha256, native=False)
         and files.inspect(home, tools.NVM_PROFILE, hashlib.sha256(tools.NVM_HOOK).hexdigest())
         != "conflict"
     )
@@ -128,7 +130,7 @@ def status(home: Path, name: str, approval: Approval | None) -> str | None:
     if not visible or any(not p.is_absolute() or not p.is_file() for p in visible):
         return "conflict"
     target = Path(approval.wrapper or approval.binary)
-    if any(p.resolve() != target for p in visible):
+    if any(not system.resolves_to(p, target) for p in visible):
         return "conflict"
     if approval.wrapper and not _matches(target, approval.wrapper_sha256, native=False):
         return "conflict"

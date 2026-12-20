@@ -372,3 +372,73 @@ def test_invalid_provider_status_fails_without_changes(home, monkeypatch):
     assert cli.main(["plan"]) == 2
     assert cli.main(["install"]) == 2
     assert list(home.iterdir()) == []
+
+
+@pytest.mark.parametrize("metadata", ["directory", "gitfile", "broken-link"])
+def test_git_nvm_requires_approval_even_for_matching_runtime(home, monkeypatch, metadata):
+    root = home / tools.NODE_DIR
+    nvm = write(home / ".nvm/nvm.sh", b"synthetic nvm")
+    write(home / ".nvm/alias/default", f"{tools.NODE}\n".encode())
+    node = write(root / "bin/node", ELF)
+    npm = write(root / "lib/node_modules/npm/bin/npm-cli.js", b"synthetic npm")
+    (root / "bin/npm").symlink_to("../lib/node_modules/npm/bin/npm-cli.js")
+
+    # Substitute synthetic bytes only for the three pinned upstream artifacts.
+    digests = {
+        ".nvm/nvm.sh": nvm,
+        tools.NODE_DIR + "/bin/node": node,
+        tools.NODE_DIR + "/lib/node_modules/npm/bin/npm-cli.js": npm,
+    }
+    inspect = tools.files.inspect
+    monkeypatch.setattr(
+        tools.files,
+        "inspect",
+        lambda base, relative, expected, executable=False: inspect(
+            base, relative, digests.get(relative, expected), executable
+        ),
+    )
+    assert tools.node_status(home) == "missing"  # interrupted managed setup, only hook absent
+    git = home / ".nvm/.git"
+    if metadata == "directory":
+        git.mkdir()
+    elif metadata == "gitfile":
+        git.write_text("gitdir: ../elsewhere\n")
+    else:
+        git.symlink_to(home / "absent")
+    monkeypatch.setattr(cli, "load", lambda _: [Item("tools", "node")])
+    pins = home / "private.toml"
+    pins.write_text(
+        f'[node]\nversion="{tools.NODE[1:]}"\nsha256="{node}"\nnvm_sha256="{nvm}"\nnpm_sha256="{npm}"\n'
+    )
+    before = snapshot(home)
+    assert cli.main(["plan"]) == 1
+    assert cli.main(["install"]) == 2
+    assert cli.main(["install", "--external-tools", str(pins)]) == 0
+    assert not (home / tools.NVM_PROFILE).exists()
+    assert snapshot(home) == before
+
+
+def test_symlink_loop_in_approved_binary_is_a_conflict(home):
+    wrapper = home / ".local/bin/claude"
+    digest = write(wrapper, b"synthetic wrapper")
+    binary = home / "loop"
+    binary.symlink_to(binary)
+    pin = external.Approval("2.1.400", "0" * 64, str(binary), str(wrapper), digest)
+    assert external.status(home, "claude", pin) == "conflict"
+
+
+def test_symlink_loop_in_approved_node_is_a_conflict(home):
+    write(home / ".local/bin/node", ELF)
+    node = home / tools.NODE_DIR / "bin/node"
+    node.parent.mkdir(parents=True)
+    node.symlink_to(node)
+    pin = external.Approval(tools.NODE[1:], "0" * 64)
+    assert external.status(home, "node", pin) == "conflict"
+
+
+def test_symlink_loop_in_signing_key_is_a_conflict(home, channels):
+    keydir, _, _, _ = channels
+    key = keydir / "brave-browser.gpg"
+    key.unlink()
+    key.symlink_to(key)
+    assert cli.main(["plan"]) == 1
