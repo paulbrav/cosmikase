@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import select
+import shutil
 import socket
 import stat
 import subprocess
@@ -15,8 +16,10 @@ import time
 from pathlib import Path
 
 WORKLOAD = "sum-v1"
-POLICY = "synthetic-only-v1"
+POLICY = "landlock-4-seccomp-v1"
 CHECK = Path(__file__).with_name("check.py")
+GUARD = CHECK.with_name("policy.py")
+GUARD_SHA256 = "3d17b30bfabaca2cdf3d079f68fc8b1f8551a56ddfd6ad1aa301277eaaeaef0b"
 GUEST_DIR = Path("/tmp/dispatch")
 TIME_LIMIT = 60
 MAX_JOBS = 8
@@ -40,7 +43,28 @@ def encode(value: dict) -> bytes:
 
 
 def implementation() -> str:
-    return digest(Path(__file__).read_bytes() + b"\0" + CHECK.read_bytes())
+    guard = GUARD.read_bytes()
+    require(digest(guard) == GUARD_SHA256, "unapproved policy")
+    return digest(b"\0".join([Path(__file__).read_bytes(), CHECK.read_bytes(), guard]))
+
+
+def guard_command(mode: str) -> list[str]:
+    require(mode in ("preflight", "worker"), "invalid guard mode")
+    return [sys.executable, "-I", "-S", "-B", str(GUARD.resolve()), mode]
+
+
+def enforceable() -> bool:
+    for path in (CHECK.parent, CHECK, GUARD, Path(__file__)):
+        if path.is_symlink() or path.stat().st_uid != 0 or os.access(path, os.W_OK):
+            return False
+    check = subprocess.run(
+        guard_command("preflight"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=20,
+        env={},
+    )
+    return check.returncode == 0 and check.stdout == b"verified\n" and not check.stderr
 
 
 def source(revision: str, answer: str) -> dict:
@@ -147,12 +171,14 @@ class Receiver:
     """One active child. No network listener, user arguments, workspace mount or queue."""
 
     def __init__(self, root: Path):
+        revision = implementation()
+        require(enforceable(), "guest policy unavailable")
         root.mkdir(mode=0o700)
         self.root = root
         self.environment = {
             "workload": WORKLOAD,
             "policy": POLICY,
-            "implementation": implementation(),
+            "implementation": revision,
             "session": secrets.token_hex(16),
             "kernel": os.uname().release,
             "arch": os.uname().machine,
@@ -203,12 +229,14 @@ class Receiver:
         self.active = None
 
     def clear(self) -> None:
-        (self.root / "work/input.txt").unlink(missing_ok=True)
-        (self.root / "work").rmdir()
+        shutil.rmtree(self.root / "work")
 
     def handle(self, fields: list[str]) -> dict:
         self.poll()
         if fields == ["hello"]:
+            require(
+                implementation() == self.environment["implementation"], "implementation changed"
+            )
             return self.environment
         require(len(fields) >= 2)
         action, job, *args = fields
@@ -241,11 +269,12 @@ class Receiver:
             )
             work = self.root / "work"
             work.mkdir(mode=0o700)
+            (work / "scratch").mkdir(mode=0o700)
             data = b"41\n" if record["source"]["edit"] else b"42\n"
             (work / "input.txt").write_bytes(data)
             try:
                 self.active = subprocess.Popen(
-                    [sys.executable, "-I", "-S", str(CHECK.resolve())],
+                    guard_command("worker"),
                     cwd=work,
                     env={},
                     stdin=subprocess.DEVNULL,
