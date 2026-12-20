@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmikase import files, system, tools
+from cosmikase import agent_profile, files, system, tools
 
 
 @pytest.mark.skipif(
@@ -32,8 +32,8 @@ def test_render(tmp_path):
 @pytest.mark.skipif(
     os.getenv("COSMIKASE_TOOL_TEST") != "1", reason="requires verified runtime downloads"
 )
-def test_user_tools(tmp_path):
-    for name in ("uv", "node", "codex", "claude"):
+def test_user_tools(tmp_path, monkeypatch):
+    for name in ("uv", "node", "codex", "claude", "agy"):
         tools.install(tmp_path, name)
         assert tools.status(tmp_path, name) == "ok"
     env = system.clean_env(tmp_path)
@@ -45,3 +45,21 @@ def test_user_tools(tmp_path):
         capture=True,
     ).startswith(tools.NODE)
     assert Path(tmp_path / ".local/bin/uv").is_file()
+    monkeypatch.setenv("PATH", str(tmp_path / ".local/bin"))
+    for name in agent_profile.VERSIONS:
+        assert agent_profile.check_cli(tmp_path, name, None).health == "ready"
+
+
+def test_agy_profile_and_wrapper_preservation(tmp_path):
+    from cosmikase.model import Error, Item, load
+
+    assert Item("tools", "agy") in load(["agents"])
+    assert Item("tools", "agy") not in load([])
+    entry = tmp_path / ".local/bin/agy"
+    entry.parent.mkdir(parents=True)
+    marker = b"#!/bin/sh\nexit 1\n"
+    entry.write_bytes(marker)
+    entry.chmod(0o755)
+    with pytest.raises(Error, match="Conflicting"):
+        tools.install(tmp_path, "agy")
+    assert entry.read_bytes() == marker

@@ -9,7 +9,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-from . import apt, external, files, flatpak, system, tools
+from . import agent_profile, apt, external, files, flatpak, system, tools
 from .model import FILES, Error, Item, load
 
 READY = {"managed", "external"}
@@ -124,6 +124,12 @@ def execute(argv: list[str] | None = None) -> int:
     )
     commands = cli.add_subparsers(dest="action", required=True)
     commands.add_parser("inventory", help="Print package inventory as private JSON")
+    agents = commands.add_parser(
+        "agent-check", help="Check CLI versions and optional desktop entries after login"
+    )
+    agents.add_argument("--desktop", choices=agent_profile.DESKTOPS, action="append", default=[])
+    agents.add_argument("--external-tools", type=Path)
+    agents.add_argument("--json", action="store_true")
     descriptions = {
         "plan": "Show a read-only plan without downloading or installing anything.",
         "install": "Install missing items after reviewing ./cosmikase plan with the same profiles.",
@@ -151,6 +157,8 @@ def execute(argv: list[str] | None = None) -> int:
         else:
             command.add_argument("--json", action="store_true")
     args = cli.parse_args(argv)
+    if args.action == "agent-check":
+        return agent_profile.report(args.desktop, args.external_tools, args.json)
     if args.action == "inventory":
         print(json.dumps(inventory(), sort_keys=True, indent=2))
         return 0

@@ -5,6 +5,7 @@
 - `./install.sh` is a compatibility entry point for install. Its `--dry-run` is plan.
 - `./cosmikase verify [-p NAME ...] [--external-tools FILE] [--json]` requires a supported host and complete selected state. It does not launch applications or log in to services.
 - `./cosmikase inventory` emits JSON with platform, native package versions, Flatpak IDs and versions, and Snap names. Save it privately outside Git with a restrictive umask. It does not inspect credentials, project contents or shell history.
+- `./cosmikase agent-check [--external-tools FILE] [--desktop chatgpt] [--desktop antigravity] [--json]` verifies the three CLIs from the current login and selected desktop launchers. See [agent checks](agents.md) for manual channels, status and recovery.
 
 Text and JSON plans use `managed`, `external`, `missing` and `conflict`. The first two count as ready and replace the former `ok` label. Only missing resources are eligible for installation. See [compatible tools](compatible-tools.md) for private review pins and signed channel checks.
 
