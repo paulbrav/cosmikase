@@ -19,10 +19,15 @@ tar -xf /sys/firmware/qemu_fw_cfg/by_name/opt/repo/raw -C /tmp/review
 cd /tmp/review
 id pop-os
 if grep -q cosmikase.online=1 /proc/cmdline; then
+    systemctl start systemd-resolved NetworkManager
+    ip -br link
     for i in {1..30}; do
         if getent hosts apt.pop-os.org >/dev/null; then break; fi
         sleep 1
     done
+    ip -br addr
+    ip route
+    cat /etc/resolv.conf
     runuser -u pop-os -- env ONLINE=1 bash tests/smoke.sh
 else
     runuser -u pop-os -- bash tests/smoke.sh

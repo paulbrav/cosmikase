@@ -1,0 +1,47 @@
+"""Opt-in real binary tests, without sudo or touching the current home."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from cosmikase import files, system, tools
+
+
+@pytest.mark.skipif(
+    os.getenv("COSMIKASE_RENDER_TEST") != "1", reason="requires verified release download"
+)
+def test_render(tmp_path):
+    for path in [".ssh/config", ".cursor/mcp.json", ".bashrc", ".config/Code/User/settings.json"]:
+        p = tmp_path / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("marker")
+    tools.install(tmp_path, "chezmoi")
+    assert tools.status(tmp_path, "chezmoi") == "ok"
+    before = {
+        p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and ".local" not in p.parts
+    }
+    files.apply(tmp_path, ["shell"])
+    assert files.status(tmp_path, "tiling") == "missing"
+    files.apply(tmp_path, list(files.FILES))
+    assert all(files.status(tmp_path, n) == "ok" for n in files.FILES)
+    assert all(p.read_bytes() == b for p, b in before.items())
+    assert not (tmp_path / ".config/chezmoi").exists()
+
+
+@pytest.mark.skipif(
+    os.getenv("COSMIKASE_TOOL_TEST") != "1", reason="requires verified runtime downloads"
+)
+def test_user_tools(tmp_path):
+    for name in ("uv", "node"):
+        tools.install(tmp_path, name)
+        assert tools.status(tmp_path, name) == "ok"
+    env = system.clean_env(tmp_path)
+    assert system.run(
+        "/bin/bash",
+        "-c",
+        'export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; node -v; npm -v',
+        env=env,
+        capture=True,
+    ).startswith(tools.NODE)
+    assert Path(tmp_path / ".local/bin/uv").is_file()
