@@ -49,7 +49,9 @@ def workstation(tmp_path, monkeypatch):
         logs.append((kind, names))
         installed.update(dict.fromkeys(names, "1"))
 
-    monkeypatch.setattr(apt, "install", lambda packages, vendors: add("apt", packages + vendors))
+    monkeypatch.setattr(
+        apt, "install", lambda packages, vendors, **kw: add("apt", packages + vendors)
+    )
     monkeypatch.setattr(tools, "install", lambda home, name: add("tools", [name]))
     monkeypatch.setattr(flatpak, "install", lambda names: add("flatpak", names))
     return installed, logs
@@ -213,7 +215,7 @@ def test_optional_app_failure_leaves_core_ready(workstation, monkeypatch):
 
 
 def test_provider_cannot_claim_success_without_verification(workstation, tmp_path, monkeypatch):
-    monkeypatch.setattr(apt, "install", lambda *args: None)
+    monkeypatch.setattr(apt, "install", lambda *args, **kw: None)
     assert cli.main(["setup", "--yes", "-p", "desktop"]) == 1
     assert saved_choice(tmp_path).step == "verify"
     assert cli.main(["verify"]) == 1
@@ -305,3 +307,30 @@ def test_no_repeated_login_prompt_when_rerun_changes_nothing(workstation, capsys
     assert cli.main(["setup", "--yes", "--resume"]) == 0
     second = capsys.readouterr().out
     assert "0 added" in second and "Sign out" not in second
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_interactive_apt_retains_provider_confirmation(workstation, monkeypatch, interactive):
+    seen = []
+
+    def install(packages, vendors, *, interactive):
+        seen.append(interactive)
+        workstation[0].update(dict.fromkeys(packages, "1"))
+
+    monkeypatch.setattr(apt, "install", install)
+    args = ["-p", "desktop"]
+    if not interactive:
+        args.append("--yes")
+    assert interact(monkeypatch, "i\n", *args) == 0
+    assert seen == [interactive]
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_apt_simulates_before_either_install_mode(monkeypatch, interactive):
+    calls = []
+    monkeypatch.setattr(system, "run", lambda *a, **kw: calls.append(a))
+    apt.install(["git"], [], interactive=interactive)
+    assert "--simulate" in calls[-3]
+    assert "--no-remove" in calls[-2]
+    assert ("-y" in calls[-2]) is not interactive
+    assert calls[-1] == (apt.SUDO, "-k")

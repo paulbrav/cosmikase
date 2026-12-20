@@ -145,7 +145,8 @@ def test_retry_drift_and_verification(isolated, monkeypatch):
     calls = []
     packages = {}
 
-    def install(names, vendors):
+    def install(names, vendors, *, interactive):
+        assert not interactive
         calls.append(names)
         if len(calls) == 1:
             raise subprocess.CalledProcessError(1, "apt")

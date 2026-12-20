@@ -60,8 +60,20 @@ def _space(home: Path, missing: list[Item]) -> list[tuple[str, int, int]]:
     # Startup headroom only. Dependencies and shared runtimes are resolved at install time.
     kinds = {i.kind for i in missing}
     floor = 128 if kinds & {"tools", "flatpak"} else 1
-    if Item("tools", "rust") in missing:
-        floor = 512
+    # Conservative starting allowances below the installed sizes measured
+    # in a clean Pop 26 guest. Exclude payloads that only need launcher repair.
+    payloads = {
+        "rust": (".rustup", 1400),
+        "node": (tools.NODE_DIR, 180),
+        "uv": (".local/bin/uv", 50),
+        "codex": (tools.CODEX_ROOT, 380),
+    }
+    fresh = sum(
+        size
+        for name, (path, size) in payloads.items()
+        if Item("tools", name) in missing and not (home / path).exists()
+    )
+    floor = max(floor, fresh)
     checks = [("home", shutil.disk_usage(home).free, floor)]
     if kinds & {"apt", "vendor"}:
         checks.append(("system", min(shutil.disk_usage(p).free for p in ("/", "/var")), 128))

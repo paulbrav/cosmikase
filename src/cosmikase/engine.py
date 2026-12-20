@@ -51,6 +51,7 @@ def apply(
     home: Path,
     allow_vendor: bool,
     *,
+    interactive: bool = False,
     checkpoint: Callable[[str], None] | None = None,
     approvals: dict[str, external.Approval] | None = None,
 ) -> None:
@@ -72,7 +73,7 @@ def apply(
     if pending("apt") or vendors:
         begin("packages")
         print("Installing system packages", flush=True)
-        apt.install(pending("apt"), vendors)
+        apt.install(pending("apt"), vendors, interactive=interactive)
     for name in pending("tools"):
         begin(f"tools/{name}")
         print(f"Installing {name}", flush=True)

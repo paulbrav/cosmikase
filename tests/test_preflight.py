@@ -214,3 +214,13 @@ def test_source_errors_do_not_print_private_configuration(tmp_path, monkeypatch)
     issues = preflight.check(tmp_path, {CODE: "missing"}, online=True)
     assert "APT" in issues[0]
     assert "private detail" not in issues[0]
+
+
+def test_space_budget_accounts_for_new_payloads(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        preflight.shutil, "disk_usage", lambda path: SimpleNamespace(free=1700 * preflight.MIB)
+    )
+    state = {Item("tools", name): "missing" for name in ("rust", "node", "uv", "codex")}
+    assert preflight.check(tmp_path, state)
+    (tmp_path / preflight.tools.CODEX_ROOT).mkdir(parents=True)
+    assert not preflight.check(tmp_path, state)

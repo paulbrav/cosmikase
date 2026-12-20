@@ -24,6 +24,7 @@ def reconcile(
     *,
     allow_vendor: bool,
     guided: bool,
+    interactive: bool = False,
 ) -> dict[Item, str]:
     """Checkpoint each phase. A retry determines all remaining work from live observations."""
     if "conflict" in states.values():
@@ -53,7 +54,14 @@ def reconcile(
                 issues = preflight.check(home, states, online=True)
                 if issues:
                     raise Error(" ".join(issues))
-            engine.apply(states, home, allow_vendor, checkpoint=checkpoint, approvals=approvals)
+            engine.apply(
+                states,
+                home,
+                allow_vendor,
+                checkpoint=checkpoint,
+                approvals=approvals,
+                interactive=interactive,
+            )
             checkpoint("verify")
             after = engine.observe(list(states), home, approvals)
             if all(value in engine.READY for value in after.values()):
@@ -151,7 +159,14 @@ def run(
         break
     ui.title("4   Install and verify")
     after = reconcile(
-        home, profiles, states, approvals, previous, allow_vendor=allow_vendor, guided=True
+        home,
+        profiles,
+        states,
+        approvals,
+        previous,
+        allow_vendor=allow_vendor,
+        guided=True,
+        interactive=not yes,
     )
     failed = [item.label for item, value in after.items() if value not in engine.READY]
     if failed:
