@@ -1,6 +1,7 @@
 """Signed APT channels. Fixed definitions, explicit opt-in and no overwrites."""
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +30,8 @@ class Channel:
 
     def state(self, package: str) -> str:
         key, source = self.key(package), self.source(package)
+        if duplicate(self.url, source):
+            return "conflict"
         for path in (key, source):
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 return "conflict"
@@ -37,6 +40,21 @@ class Channel:
         if source.exists() and source.read_bytes() != self.definition(package):
             return "conflict"
         return "ok" if key.exists() and source.exists() else "missing"
+
+
+def duplicate(url: str, owned: Path, root: Path = Path("/etc/apt")) -> bool:
+    """Conservatively refuse another active definition of the same repository."""
+    directory = root / "sources.list.d"
+    for path in [root / "sources.list", *directory.glob("*.list"), *directory.glob("*.sources")]:
+        if path == owned or not path.is_file():
+            continue
+        for block in re.split(r"\n\s*\n", path.read_text()):
+            if path.suffix == ".sources" and re.search(r"(?im)^Enabled:\s*no\s*$", block):
+                continue
+            for line in block.splitlines():
+                if url.rstrip("/") in [v.rstrip("/") for v in line.partition("#")[0].split()]:
+                    return True
+    return False
 
 
 BRAVE = "https://brave-browser-apt-release.s3.brave.com"

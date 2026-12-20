@@ -9,13 +9,14 @@ import sys
 import tarfile
 from pathlib import Path
 
-from . import apt, files, system, tools
+from . import apt, files, flatpak, system, tools
 from .model import FILES, Error, Item, load
 
 
 def observe(items: list[Item], home: Path) -> dict[Item, str]:
     packages = system.installed()
-    apps = system.flatpaks() if any(i.kind == "flatpak" for i in items) else {}
+    names = [i.name for i in items if i.kind == "flatpak"]
+    apps = flatpak.observe(names) if names else {}
     states = {}
     for item in items:
         name = item.name
@@ -24,10 +25,12 @@ def observe(items: list[Item], home: Path) -> dict[Item, str]:
                 state = "ok" if name in packages else "missing"
             case "vendor":
                 state = apt.CHANNELS[name].state(name)
+                if state == "missing" and name in packages:
+                    state = "conflict"
                 if state == "ok" and name not in packages:
                     state = "missing"
             case "flatpak":
-                state = "ok" if name in apps else "missing"
+                state = apps[name]
             case "tools":
                 state = tools.status(home, name)
             case "files":
@@ -53,18 +56,7 @@ def apply(states: dict[Item, str], home: Path, allow_vendor: bool) -> None:
     if pending("apt") or vendors:
         apt.install(pending("apt"), vendors)
     if apps := pending("flatpak"):
-        flatpak = "/usr/bin/flatpak"
-        system.run(
-            flatpak,
-            "remote-add",
-            "--user",
-            "--if-not-exists",
-            "flathub",
-            "https://dl.flathub.org/repo/flathub.flatpakrepo",
-        )
-        system.run(
-            flatpak, "install", "--user", "--app", "--noninteractive", "-y", "flathub", *apps
-        )
+        flatpak.install(apps)
     for name in pending("tools"):
         print(f"Installing {name}", flush=True)
         tools.install(home, name)

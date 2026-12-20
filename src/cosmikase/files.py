@@ -10,7 +10,10 @@ from .model import FILES, ROOT, Error
 
 
 def source(name: str) -> Path:
-    return ROOT / "chezmoi" / ("dot_" + FILES[name][1:])
+    path = ROOT / "chezmoi" / ("dot_" + FILES[name][1:])
+    if not path.is_file() or path.resolve() != path:
+        raise Error(f"Invalid source for {name}")
+    return path
 
 
 def inspect(home: Path, relative: str, expected: str, executable: bool = False) -> str:

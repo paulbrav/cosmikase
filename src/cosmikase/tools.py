@@ -1,10 +1,13 @@
 """Pinned user tools. Existing installations are never replaced implicitly."""
 
+import hashlib
 import io
 import json
 import os
+import re
 import tarfile
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,7 +89,34 @@ NVM = Archive(
 NODE = "v24.24.0"
 NODE_DIR = f".nvm/versions/node/{NODE}"
 NODE_DIGEST = "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
-NPM = {"codex": ("@openai/codex", "0.179.0"), "claude": ("@anthropic-ai/claude-code", "2.1.353")}
+CODEX_ROOT = ".local/share/cosmikase/codex-0.179.0"
+CODEX_PREFIX = "package/vendor/x86_64-unknown-linux-musl/"
+CODEX_SH = b'#!/bin/sh\nexec "$HOME/.local/share/cosmikase/codex-0.179.0/bin/codex" "$@"\n'
+ARCHIVES["claude"] = Archive(
+    "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.353.tgz",
+    "5f988c55cc8cd6f5bfaa8158ab31c46cfacb715d1123f068c1eccfb7c79e7e87",
+    (
+        (
+            "package/claude",
+            ".local/bin/claude",
+            "6c8bbf41f69362e84ab62bfc261cd6d191de8c8c004fe4c4a93774e4c08df399",
+        ),
+    ),
+)
+# Keep the full platform layout including colocated helper binaries.
+ARCHIVES["codex"] = Archive(
+    "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz",
+    "d30846a4ec4cf6176887936b204af7cf2125c06869958194856a4cc5d08e4810",
+    tuple(
+        (CODEX_PREFIX + path, CODEX_ROOT + "/" + path, digest)
+        for path, digest in json.loads(
+            Path(__file__).with_name("codex-files.json").read_text()
+        ).items()
+    ),
+)
+
+NVM_HOOK = b'export NVM_DIR="$HOME/.nvm"\nsource "$NVM_DIR/nvm.sh"\n'
+NVM_PROFILE = ".local/share/cosmikase/node.bash"
 
 
 def node_status(home: Path) -> str:
@@ -97,12 +127,24 @@ def node_status(home: Path) -> str:
         True,
     )
     target = home / NODE_DIR
-    if target.exists() and (state != "ok" or not os.access(target / "bin/npm", os.X_OK)):
+    if target.exists() and (
+        state != "ok"
+        or not (target / "bin/npm").is_symlink()
+        or os.readlink(target / "bin/npm") != "../lib/node_modules/npm/bin/npm-cli.js"
+        or files.inspect(
+            home,
+            NODE_DIR + "/lib/node_modules/npm/bin/npm-cli.js",
+            "8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+            True,
+        )
+        != "ok"
+    ):
         return "conflict"
     return combine(
         [
             state,
             NVM.state(home),
+            files.inspect(home, NVM_PROFILE, hashlib.sha256(NVM_HOOK).hexdigest()),
             files.inspect(
                 home,
                 ".nvm/alias/default",
@@ -125,58 +167,63 @@ def node_install(home: Path) -> None:
             (Path(temp) / base).rename(target)
     files.publish(home, ".nvm/alias/default", f"{NODE}\n".encode(), 0o644)
 
+    files.publish(home, NVM_PROFILE, NVM_HOOK, 0o644)
+
+
+def rust_state(home: Path) -> str:
+    root = home / ".rustup"
+    settings = root / "settings.toml"
+    if root.is_symlink() or settings.is_symlink() or (root / "toolchains").is_symlink():
+        return "conflict"
+    if not root.exists():
+        return "missing"
+    if not settings.is_file():
+        return "conflict"
+    default = tomllib.loads(settings.read_text()).get("default_toolchain")
+    if not isinstance(default, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9.-]*-x86_64-unknown-linux-gnu", default
+    ):
+        return "conflict"
+    path = root / "toolchains" / default
+    if path.is_symlink() or (path / "bin").is_symlink():
+        return "conflict"
+    for tool in ("rustc", "cargo"):
+        binary = path / "bin" / tool
+        if not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK):
+            return "conflict"
+        with binary.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                return "conflict"
+    return "ok"
+
 
 def status(home: Path, name: str) -> str:
-    if name in ARCHIVES:
-        return ARCHIVES[name].state(home)
     if name == "node":
         return node_status(home)
     if name == "rust":
-        settings = home / ".rustup/settings.toml"
-        if not settings.is_file():
-            return "missing"
-        import tomllib
-
-        default = tomllib.loads(settings.read_text()).get("default_toolchain")
-        if not default:
-            return "missing"
-        root = home / ".rustup/toolchains" / default / "bin"
-        return (
-            "ok"
-            if all(os.access(root / tool, os.X_OK) for tool in ("cargo", "rustc"))
-            else "conflict"
+        return rust_state(home)
+    state = ARCHIVES[name].state(home)
+    if name == "codex":
+        return combine(
+            [
+                state,
+                files.inspect(home, ".local/bin/codex", hashlib.sha256(CODEX_SH).hexdigest(), True),
+            ]
         )
-    package, version = NPM[name]
-    root = home / NODE_DIR
-    manifest = root / "lib/node_modules" / package / "package.json"
-    if not manifest.exists():
-        return "conflict" if (root / "bin" / name).exists() else "missing"
-    actual = json.loads(manifest.read_text())
-    if actual.get("name") != package or actual.get("version") != version:
-        return "conflict"
-    return "ok" if os.access(root / "bin" / name, os.X_OK) else "missing"
+    return state
 
 
 def install(home: Path, name: str) -> None:
-    if name in ARCHIVES:
-        ARCHIVES[name].install(home)
-    elif name == "node":
+    state = status(home, name)
+    if state == "conflict":
+        raise Error(f"Conflicting installation: {name}")
+    if state == "ok":
+        return
+    if name == "node":
         node_install(home)
     elif name == "rust":
         system.run("/usr/bin/rustup", "default", "stable", env=system.clean_env(home))
     else:
-        package, version = NPM[name]
-        root = home / NODE_DIR
-        env = system.clean_env(home)
-        env["PATH"] = f"{root}/bin:/usr/bin:/bin"
-        system.run(
-            str(root / "bin/npm"),
-            "install",
-            "--global",
-            "--prefix",
-            str(root),
-            "--no-fund",
-            "--no-audit",
-            f"{package}@{version}",
-            env=env,
-        )
+        ARCHIVES[name].install(home)
+        if name == "codex":
+            files.publish(home, ".local/bin/codex", CODEX_SH, 0o755)

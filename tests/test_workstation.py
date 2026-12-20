@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from cosmikase import apt, cli, files, system, tools
+from cosmikase import apt, cli, files, flatpak, system, tools
 from cosmikase.model import ROOT, Error, Item, load
 
 
@@ -40,7 +40,7 @@ def test_real_profiles():
     selection = load([p.stem for p in (ROOT / "profiles").glob("*.toml")])
     assert len(selection) == len(set(selection))
     assert Item("apt", "tldr") not in selection
-    assert Item("tools", "node") in load(["agents"])
+    assert Item("tools", "node") not in load(["agents"])
     assert Item("tools", "rust") not in load([])
     assert Item("tools", "chezmoi") in load([])
     assert not any(i.kind == "vendor" for i in load([]))
@@ -185,7 +185,7 @@ def test_no_execution_from_home(tmp_path):
 
 
 def test_flatpak_package_observed(monkeypatch, tmp_path):
-    monkeypatch.setattr(system, "flatpaks", lambda: {"org.foo.Bar": "1"})
+    monkeypatch.setattr(flatpak, "observe", lambda names: {"org.foo.Bar": "ok"})
     monkeypatch.setattr(system, "installed", lambda: {})
     item = Item("flatpak", "org.foo.Bar")
     assert cli.observe([item], tmp_path) == {item: "ok"}

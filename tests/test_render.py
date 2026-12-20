@@ -33,7 +33,7 @@ def test_render(tmp_path):
     os.getenv("COSMIKASE_TOOL_TEST") != "1", reason="requires verified runtime downloads"
 )
 def test_user_tools(tmp_path):
-    for name in ("uv", "node"):
+    for name in ("uv", "node", "codex", "claude"):
         tools.install(tmp_path, name)
         assert tools.status(tmp_path, name) == "ok"
     env = system.clean_env(tmp_path)

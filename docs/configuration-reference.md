@@ -15,4 +15,4 @@ flatpak = ["org.gimp.GIMP"]
 | tools | chezmoi, uv, node, rust, codex, claude |
 | files | shell, tiling, hint |
 
-Dependencies are automatic. Files need chezmoi. Flatpak IDs require flatpak. Agents require Node. Rust needs rustup. No arbitrary shell commands, URLs, environment interpolation or local override files are accepted. Add a small profile for a real workflow and include it in the full guest plan. Use selections that name all desired profiles. Review source changes like code.
+Dependencies are automatic. Files need chezmoi. Flatpak IDs require flatpak. Rust needs rustup. No arbitrary shell commands, URLs, environment interpolation or local override files are accepted. Add a small profile for a real workflow and include it in the full guest plan. Use selections that name all desired profiles. Review source changes like code.

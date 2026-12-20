@@ -66,8 +66,6 @@ def load(profiles: list[str], directory: Path = ROOT / "profiles") -> list[Item]
         selected.add(Item("tools", "chezmoi"))
     if any(i.kind == "flatpak" for i in selected):
         selected.add(Item("apt", "flatpak"))
-    if any(Item("tools", n) in selected for n in ("codex", "claude")):
-        selected.add(Item("tools", "node"))
     if Item("tools", "rust") in selected:
         selected.add(Item("apt", "rustup"))
     return sorted(
