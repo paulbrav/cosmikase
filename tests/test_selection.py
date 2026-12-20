@@ -9,7 +9,7 @@ from cosmikase import selection
 from cosmikase.model import Error, Item
 from cosmikase.selection import LOCATION, Selection
 
-CHOICE = Selection(["claude"], False, ["tools/claude"])
+CHOICE = Selection(["claude"], [], ["tools/claude"])
 
 
 def test_private_record_and_repeat(tmp_path):
@@ -98,12 +98,29 @@ def test_atomic_failure(tmp_path, monkeypatch):
 
 def test_intent_tracks_pending_changes_across_retries():
     git, claude = Item("apt", "git"), Item("tools", "claude")
-    retry = selection.intent(CHOICE, ["claude"], False, {git: "missing", claude: "managed"})
+    retry = selection.intent(CHOICE, ["claude"], {git: "missing", claude: "managed"})
     assert retry.changes == ["tools/claude", "apt/git"]
-    finished = selection.intent(retry, ["claude"], False, {git: "managed", claude: "managed"})
+    finished = selection.intent(retry, ["claude"], {git: "managed", claude: "managed"})
     assert finished == replace(retry, step="complete")
-    assert selection.intent(finished, ["claude"], False, {claude: "missing"}) == CHOICE
-    selected = selection.intent(None, ["agents", "claude"], True, {claude: "external"})
+    assert selection.intent(finished, ["claude"], {claude: "missing"}) == CHOICE
+    selected = selection.intent(None, ["agents", "claude"], {claude: "external"})
     assert selected.profiles == ["codex", "claude", "agy"]
     with pytest.raises(Error, match="external-tools"):
-        selected.requires_pins(False)
+        selected.require_pins([claude], set())
+
+
+def test_unreadable_selection_never_falls_back_to_base(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    with selection.locked(tmp_path):
+        selection.save(tmp_path, CHOICE)
+    lstat = Path.lstat
+
+    def inaccessible(path):
+        if path == tmp_path / LOCATION:
+            raise PermissionError
+        return lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", inaccessible)
+    with pytest.raises(Error, match="Check"):
+        selection.read(tmp_path)

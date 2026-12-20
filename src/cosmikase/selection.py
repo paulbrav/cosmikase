@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -11,6 +12,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from . import RELEASE
+from .external import MINIMUM
 from .model import Error, Item, expand
 
 LOCATION = ".local/state/cosmikase/selection.json"
@@ -20,15 +22,19 @@ INVALID = f"Check ~/{LOCATION} privately before continuing. Keep a backup of unf
 @dataclass(frozen=True)
 class Selection:
     profiles: list[str]
-    external: bool
+    external: list[str]
     changes: list[str]
     step: str = "preflight"
     release: str = RELEASE
 
-    def requires_pins(self, supplied: bool) -> None:
-        if self.external and not supplied:
+    def require_pins(self, items: list[Item], supplied: set[str]) -> None:
+        tools = {item.name for item in items if item.kind == "tools"}
+        missing = sorted(tools.intersection(self.external) - supplied)
+        if missing:
             raise Error(
-                "This selection needs --external-tools FILE again. Approvals are never saved."
+                "Supply --external-tools FILE with the reviewed sections for "
+                + ", ".join(missing)
+                + ". Approvals are never saved."
             )
 
 
@@ -36,20 +42,26 @@ def _path(home: Path) -> Path:
     path = home
     for part in LOCATION.split("/")[:-1]:
         path /= part
-        if path.is_symlink() or (path.exists() and not path.is_dir()):
-            raise Error(INVALID)
-    return path / "selection.json"
+        try:
+            if not stat.S_ISDIR(path.lstat().st_mode):
+                raise Error(INVALID)
+        except FileNotFoundError:
+            break
+        except OSError as exc:
+            raise Error(INVALID) from exc
+    return home / LOCATION
 
 
 def read(home: Path) -> Selection | None:
     path = _path(home)
-    if path.is_symlink():
-        raise Error(INVALID)
-    if not path.exists():
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
         return None
-    info = path.stat()
+    except OSError as exc:
+        raise Error(INVALID) from exc
     if (
-        not path.is_file()
+        not stat.S_ISREG(info.st_mode)
         or info.st_uid != os.getuid()
         or info.st_mode & 0o077
         or info.st_nlink != 1
@@ -62,7 +74,9 @@ def read(home: Path) -> Selection | None:
             raise Error(INVALID)
         entry = Selection(**data)
         if (
-            not isinstance(entry.external, bool)
+            not isinstance(entry.external, list)
+            or not all(isinstance(t, str) and t in MINIMUM for t in entry.external)
+            or len(set(entry.external)) != len(entry.external)
             or not isinstance(entry.profiles, list)
             or not all(
                 isinstance(p, str) and re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in entry.profiles
@@ -115,10 +129,9 @@ def locked(home: Path) -> Generator[None, None, None]:
         os.close(fd)
 
 
-def intent(
-    previous: Selection | None, profiles: list[str], external: bool, states: dict[Item, str]
-) -> Selection:
+def intent(previous: Selection | None, profiles: list[str], states: dict[Item, str]) -> Selection:
     missing = [item.label for item, state in states.items() if state == "missing"]
+    external = [i.name for i, state in states.items() if state == "external" and i.kind == "tools"]
     chosen = Selection(expand(profiles), external, missing)
     if (
         previous is not None

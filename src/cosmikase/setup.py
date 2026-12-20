@@ -36,7 +36,7 @@ def reconcile(
             or engine.observe(list(states), home, approvals) != states
         ):
             raise Error("The selection or plan changed. Review the current plan again.")
-        choice = selection.intent(previous, profiles, bool(approvals), states)
+        choice = selection.intent(previous, profiles, states)
 
         def checkpoint(step: str) -> None:
             nonlocal choice
@@ -65,9 +65,14 @@ def reconcile(
                     file=sys.stderr,
                 )
                 print(
-                    "Review the remaining work with " + resume_hint(choice.external),
+                    "Review the remaining work with " + resume_hint(bool(choice.external)),
                     file=sys.stderr,
                 )
+
+
+def cancel() -> int:
+    print("Cancelled. No changes made.")
+    return 130
 
 
 def run(
@@ -99,17 +104,20 @@ def run(
         profiles = previous.profiles
     elif not profiles and not dry_run:
         preset = ui.presets(previous)
-        selected = ui.customize(preset) if preset is not None else None
+        if preset is None:
+            return cancel()
+        choices, resume = preset
+        selected = ui.customize(choices)
         if selected is None:
-            print("Cancelled. No changes made.")
-            return 0
+            return cancel()
         profiles = selected
     approvals = external.load(pins)
     while True:
         profiles = expand(profiles)
-        if previous and (resume or profiles == previous.profiles):
-            previous.requires_pins(bool(approvals))
-        states = engine.observe(load(profiles), home, approvals)
+        items = load(profiles)
+        if previous and resume:
+            previous.require_pins(items, set(approvals))
+        states = engine.observe(items, home, approvals)
         issues = preflight.check(home, states)
         ui.review(profiles, states, preflight.summary(home, states), issues)
         blocked = bool(issues) or "conflict" in states.values()
@@ -121,14 +129,15 @@ def run(
                 raise Error("Setup is blocked. Resolve the items above and retry.")
             break
         action = ui.confirm(blocked)
+        if action == "recheck":
+            continue
         if action == "edit":
             selected = ui.customize(profiles)
             if selected is not None:
                 profiles = selected
                 continue
         if action != "install":
-            print("Cancelled. No changes made.")
-            return int(blocked)
+            return cancel()
         if not allow_vendor and any(
             i.kind == "vendor" and s == "missing" for i, s in states.items()
         ):
@@ -136,8 +145,7 @@ def run(
                 "yes",
                 "y",
             }:
-                print("Cancelled. No changes made.")
-                return 0
+                return cancel()
             allow_vendor = True
         break
     ui.title("4   Install and verify")
@@ -148,5 +156,6 @@ def run(
     if failed:
         ui.line("Incomplete", failed)
         return 1
-    ui.complete(after, list(states.values()).count("missing"), bool(approvals))
+    pinned = any(i.kind == "tools" and s == "external" for i, s in after.items())
+    ui.complete(after, list(states.values()).count("missing"), pinned)
     return 0

@@ -73,7 +73,7 @@ def test_menu_matches_the_profiles(capsys):
     "answers", ["", "q\n", "2\nq\n", "2\n5\n\nq\n", "1\ncode\n\ni\nn\n", "1\n\n\n"]
 )
 def test_cancel_before_network_or_writes(workstation, monkeypatch, answers, tmp_path):
-    assert interact(monkeypatch, answers) == 0
+    assert interact(monkeypatch, answers) == 130
     assert workstation[1] == [] and not list(tmp_path.iterdir())
 
 
@@ -233,6 +233,9 @@ def test_approval_is_not_retained(workstation, tmp_path, monkeypatch):
         return {"codex": external.Approval(version="0.1.0", sha256="sensitive")} if path else {}
 
     monkeypatch.setattr(external, "load", read)
+    monkeypatch.setattr(
+        external, "status", lambda home, name, approval: "external" if approval else None
+    )
     assert cli.main(["setup", "--yes", "-p", "codex", "--external-tools", "private-pins"]) == 0
     contents = (tmp_path / selection.LOCATION).read_text()
     assert "sensitive" not in contents and "private-pins" not in contents
@@ -272,3 +275,24 @@ def test_login_health_reports_selected_only(workstation, monkeypatch, capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["health"] == {"git": "ready", "codex": "Sign out and back in."}
     assert cli.main(["verify"]) == 0
+
+
+def test_package_lock_recheck(workstation, monkeypatch):
+    attempts = [["Wait for package updates."], [], []]
+    monkeypatch.setattr(preflight, "_packages", lambda: attempts.pop(0))
+    assert interact(monkeypatch, "r\ni\n", "-p", "desktop") == 0
+    assert "cosmic-term" in workstation[0] and not attempts
+
+
+def test_unrelated_approval_not_required(workstation, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        external,
+        "load",
+        lambda path: (
+            {"claude": external.Approval(version="2.1.400", sha256="a" * 64)} if path else {}
+        ),
+    )
+    assert cli.main(["setup", "--yes", "-p", "base", "--external-tools", "other"]) == 0
+    assert not saved_choice(tmp_path).external
+    assert cli.main(["verify"]) == 0
+    assert cli.main(["setup", "--resume", "--yes"]) == 0

@@ -69,7 +69,7 @@ def ask(prompt: str) -> str:
     return "q" if answer in {"q", "quit", "cancel"} else answer
 
 
-def presets(previous: Selection | None) -> list[str] | None:
+def presets(previous: Selection | None) -> tuple[list[str], bool] | None:
     title("1   Choose a starting point")
     print("  1  Minimal      Git, SSH client, curl, rsync, jq, unzip and certificates")
     print("  2  Developer    Minimal plus build tools, Rust, Python tooling and Node")
@@ -82,11 +82,11 @@ def presets(previous: Selection | None) -> list[str] | None:
         if choice == "q":
             return None
         if previous and choice in {"3", "previous"}:
-            return previous.profiles.copy()
+            return previous.profiles.copy(), True
         if choice in {"1", "minimal", "base"}:
-            return []
+            return [], False
         if choice in {"2", "developer", "development"}:
-            return ["development"]
+            return ["development"], False
         print("Choose one of the listed starting points.")
 
 
@@ -179,11 +179,15 @@ def review(
 
 
 def confirm(blocked: bool) -> str:
-    prompt = "Edit [e] or cancel [q]" if blocked else "Install [i], edit [e] or cancel [q]"
+    prompt = (
+        "Recheck [r], edit [e] or cancel [q]" if blocked else "Install [i], edit [e] or cancel [q]"
+    )
     while True:
         choice = ask(prompt)
         if choice in {"", "q", "n", "no"}:
             return "cancel"
+        if blocked and choice in {"r", "recheck", "retry"}:
+            return "recheck"
         if choice in {"e", "edit"}:
             return "edit"
         if not blocked and choice in {"i", "install", "yes", "y"}:

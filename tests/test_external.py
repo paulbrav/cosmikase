@@ -472,3 +472,30 @@ def test_uv_approval_requires_a_matching_native_pair(home, monkeypatch):
     private.write_text(f'[uv]\nversion="0.11.15"\nbinary="{uv}"\nsha256="{uv_digest}"\n')
     with pytest.raises(Error):
         external.load(private)
+
+
+def test_resume_does_not_adopt_disappearing_external_tool(home, monkeypatch):
+    from cosmikase import preflight, selection, setup
+
+    monkeypatch.setattr(setup, "load", lambda _: [CLAUDE])
+    monkeypatch.setattr(preflight, "check", lambda *a, **kw: [])
+    program = home / "provider/claude"
+    digest = write(program, ELF)
+    local = home / ".local/bin/claude"
+    local.parent.mkdir(parents=True)
+    local.symlink_to(program)
+    pins = home / "reviewed.toml"
+    text = f'[claude]\nversion="2.1.400"\nbinary="{program}"\nsha256="{digest}"\n'
+    pins.write_text(text)
+    flags = ["--external-tools", str(pins)]
+    assert cli.main(["setup", "--yes", "-p", "claude", *flags]) == 0
+    assert cli.main(["verify", *flags]) == 0
+    local.unlink()
+    program.unlink()
+    pins.write_text(text.replace("claude", "codex").replace("2.1.400", "0.180.1"))
+    before = snapshot(home)
+    assert cli.main(["setup", "--resume", "--yes", *flags]) == 2
+    assert cli.main(["verify", *flags]) == 2
+    assert snapshot(home) == before
+    saved = selection.read(home)
+    assert saved and saved.external == ["claude"]

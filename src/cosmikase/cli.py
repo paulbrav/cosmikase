@@ -167,17 +167,21 @@ def execute(argv: list[str] | None = None) -> int:
         )
     home = Path.home().resolve()
     profiles = expand(args.profile)
+    saved = None
     if args.action == "verify" and not args.profile:
         saved = selection.read(home)
         if saved:
-            saved.requires_pins(args.external_tools is not None)
             profiles = saved.profiles
+        elif not args.json:
+            print("No saved selection. Checking only base. Use -p NAME to verify more.")
     items = load(profiles)
     supported = system.target()
     installing = args.action == "install" and not args.dry_run
     if installing and (not supported or os.geteuid() == 0):
         raise Error("Install as an ordinary user on Pop!_OS 26.04 x86_64")
     approvals = external.load(args.external_tools)
+    if saved:
+        saved.require_pins(items, set(approvals))
     states = observe(items, home, approvals)
     checks = None
     if args.action == "verify" and args.health:
