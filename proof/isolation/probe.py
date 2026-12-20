@@ -42,8 +42,6 @@ with socket.socket() as client:
         errno.ENETUNREACH,
         errno.EACCES,
         errno.EPERM,
-        errno.ECONNREFUSED,
-        errno.EHOSTUNREACH,
     ):
         raise SystemExit(f"unexpected connect result {err}")
 print(f"REHEARSAL python={platform.python_version()} blocked={errno.errorcode[err]}", flush=True)

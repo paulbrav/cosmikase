@@ -5,7 +5,9 @@
 **Check each task separately.** A remote conversation, a copy of your files
 and a running job can be on different machines. Pause local edits while you
 compare them. Keep the laptop available if any work still depends on it or
-its location is uncertain.
+its location is uncertain. A VM on the laptop suspends with it. The lab
+rehearsal below demonstrates link loss only. For real continuity the worker
+must run on an independently powered host.
 
 | State | Evidence right now | Can I disconnect? |
 | --- | --- | --- |
@@ -28,7 +30,8 @@ resolve an uncertain outcome.
    destination access. If the client cannot move a session, save a reviewed
    summary and checkpoint locally. **The active turn will not move with Git.**
 2. Compare `git rev-parse HEAD`, `git status --porcelain=v1` and the hashes of
-   both staged and working bytes at each end. For the synthetic fixture use
+   both staged and working bytes at each end. For the synthetic fixture use Bash with
+   `set -o pipefail` before running
    `git show :code.txt | sha256sum` and `sha256sum code.txt next.txt`. Require
    successful reads, matching hashes and the ignored file only on the source.
    Keep private filenames and output local.

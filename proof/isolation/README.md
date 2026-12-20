@@ -18,7 +18,7 @@ started, reconcile the original job ID before rerunning anything.
 QEMU 8.2.2 with KVM booted Ubuntu 26.04.1 amd64, kernel 7.0.0-48-generic,
 Landlock ABI 8, cgroups v2 and seccomp user notifications. Both paths used
 rootless Podman 5.7.0, crun 1.21 and Python 3.12.16. The synthetic TCP listener
-was reachable in the guest before and after the tests. Neither workload
+was reachable in the guest before and after the tests. A connection refusal alone cannot prove isolation. Neither workload
 could read the withheld guest home file or open its input for writing.
 
 | Observation | Direct rootless Podman | OpenShell 0.1.12 over rootless Podman |
