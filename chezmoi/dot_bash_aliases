@@ -1,0 +1,12 @@
+# Loaded by the stock Bash configuration. Leave personal settings in a separate file.
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+    export NVM_DIR="$HOME/.nvm"
+    source "$NVM_DIR/nvm.sh"
+fi
+if command -v zoxide >/dev/null; then eval "$(zoxide init bash --cmd j)"; fi
+if command -v starship >/dev/null; then eval "$(starship init bash)"; fi
+if [[ -f "$HOME/.bash_aliases.local" ]]; then source "$HOME/.bash_aliases.local"; fi

@@ -1,14 +1,12 @@
-# Keep the smoke-test build context (tests/Containerfile.smoke) small and fast.
-.git
-.github
-**/target
+**
+!src/
+!src/**
+!profiles/
+!profiles/**
+!chezmoi/
+!chezmoi/**
+!cosmikase
+!install.sh
+!tests/
+!tests/smoke.sh
 **/__pycache__
-*.pyc
-*.pyo
-build
-dist
-*.egg-info
-.venv
-venv
-node_modules
-*.log

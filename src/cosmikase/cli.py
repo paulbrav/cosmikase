@@ -1,0 +1,161 @@
+"""Plan and reconcile a positive list of public resources."""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+from . import apt, files, system, tools
+from .model import FILES, Error, Item, load
+
+
+def observe(items: list[Item], home: Path) -> dict[Item, str]:
+    packages = system.installed()
+    apps = system.flatpaks() if any(i.kind == "flatpak" for i in items) else {}
+    states = {}
+    for item in items:
+        name = item.name
+        match item.kind:
+            case "apt":
+                state = "ok" if name in packages else "missing"
+            case "vendor":
+                state = apt.CHANNELS[name].state(name)
+                if state == "ok" and name not in packages:
+                    state = "missing"
+            case "flatpak":
+                state = "ok" if name in apps else "missing"
+            case "tools":
+                state = tools.status(home, name)
+            case "files":
+                state = files.status(home, name)
+            case _:
+                raise Error("Unsupported resource")
+        states[item] = state
+    return states
+
+
+def apply(states: dict[Item, str], home: Path, allow_vendor: bool) -> None:
+    if "conflict" in states.values():
+        raise Error("Resolve conflicts before installing. Back up the listed files first.")
+
+    def pending(kind: str) -> list[str]:
+        return [
+            item.name for item, state in states.items() if item.kind == kind and state == "missing"
+        ]
+
+    vendors = pending("vendor")
+    if vendors and not allow_vendor:
+        raise Error("Review third-party APT channels and pass --allow-vendor-repos")
+    if pending("apt") or vendors:
+        apt.install(pending("apt"), vendors)
+    if apps := pending("flatpak"):
+        flatpak = "/usr/bin/flatpak"
+        system.run(
+            flatpak,
+            "remote-add",
+            "--user",
+            "--if-not-exists",
+            "flathub",
+            "https://dl.flathub.org/repo/flathub.flatpakrepo",
+        )
+        system.run(
+            flatpak, "install", "--user", "--app", "--noninteractive", "-y", "flathub", *apps
+        )
+    for name in pending("tools"):
+        print(f"Installing {name}", flush=True)
+        tools.install(home, name)
+        if tools.status(home, name) != "ok":
+            raise Error(f"{name} did not pass verification")
+    if targets := pending("files"):
+        files.apply(home, targets)
+
+
+def inventory() -> dict[str, object]:
+    snaps = Path("/snap")
+    osinfo = platform.freedesktop_os_release()
+    return {
+        "os": osinfo["ID"],
+        "release": osinfo.get("VERSION_ID"),
+        "architecture": platform.machine(),
+        "apt": system.installed(),
+        "flatpak": system.flatpaks(),
+        "snap": sorted(p.name for p in snaps.iterdir() if (p / "current").is_symlink())
+        if snaps.is_dir()
+        else [],
+    }
+
+
+def report(states: dict[Item, str], supported: bool, machine: bool) -> bool:
+    if machine:
+        print(
+            json.dumps(
+                {"supported": supported, "resources": {i.label: v for i, v in states.items()}},
+                sort_keys=True,
+            )
+        )
+    else:
+        if not supported:
+            print("Outside target: install requires Pop!_OS 26.04 x86_64")
+        for item, state in states.items():
+            detail = ""
+            if item.kind == "files":
+                detail = " ~/" + FILES[item.name]
+            if item.kind == "vendor":
+                detail = " " + apt.CHANNELS[item.name].url
+            print(f"{state:9} {item.label}{detail}")
+        print(
+            f"{sum(s == 'ok' for s in states.values())}/{len(states)} resources ready", flush=True
+        )
+    return supported and all(v == "ok" for v in states.values())
+
+
+def execute(argv: list[str] | None = None) -> int:
+    cli = argparse.ArgumentParser(prog="cosmikase")
+    commands = cli.add_subparsers(dest="action", required=True)
+    commands.add_parser("inventory", help="Print package inventory as private JSON")
+    for name in ("plan", "install", "verify"):
+        command = commands.add_parser(name)
+        command.add_argument(
+            "-p",
+            "--profile",
+            action="append",
+            default=[],
+            help="Add a profile to base (repeatable)",
+        )
+        if name == "install":
+            command.add_argument("--allow-vendor-repos", action="store_true")
+            command.add_argument("--dry-run", action="store_true", help="Same as plan")
+        else:
+            command.add_argument("--json", action="store_true")
+    args = cli.parse_args(argv)
+    if args.action == "inventory":
+        print(json.dumps(inventory(), sort_keys=True, indent=2))
+        return 0
+    items = load(args.profile)
+    supported = system.target()
+    installing = args.action == "install" and not args.dry_run
+    if installing and (not supported or os.geteuid() == 0):
+        raise Error("Install as an ordinary user on Pop!_OS 26.04 x86_64")
+    home = Path.home().resolve()
+    states = observe(items, home)
+    ready = report(states, supported, getattr(args, "json", False))
+    if installing and not ready:
+        apply(states, home, args.allow_vendor_repos)
+        ready = report(observe(items, home), supported, False)
+    if args.action == "plan" or getattr(args, "dry_run", False):
+        return 1 if "conflict" in states.values() else 0
+    return 0 if ready else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        return execute(argv)
+    except (Error, OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as exc:
+        print(f"cosmikase: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130

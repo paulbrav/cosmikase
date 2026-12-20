@@ -1,0 +1,3 @@
+apt = ["cosmic-term", "fonts-jetbrains-mono"]
+vendor = ["brave-browser", "code"]
+files = ["tiling", "hint"]

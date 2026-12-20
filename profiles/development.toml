@@ -1,0 +1,5 @@
+apt = [
+  "build-essential", "cmake", "ninja-build", "pkg-config", "libssl-dev",
+  "shellcheck", "just", "sccache", "rustup",
+]
+tools = ["uv", "node", "rust"]

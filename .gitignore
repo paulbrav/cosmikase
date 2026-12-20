@@ -1,53 +1,21 @@
-# Python
+.venv/
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-.venv/
-venv/
-ENV/
 .pytest_cache/
-*.egg-info/
-dist/
-build/
-
-# Rust / Cargo (plugins workspace)
-# `target/` matches any build dir at any depth; the explicit plugin path is kept
-# for clarity. The single workspace lock (plugins/Cargo.lock) is committed.
-target/
-plugins/**/target/
-**/*.rs.bk
-*.pdb
-
-# uv
-.uv/
-
-# Ruff
 .ruff_cache/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Test artifacts
-tests/*.log
-htmlcov/
-.coverage
-coverage.xml
-
-# Local overrides
+target/
+*.log
 *.local
 *.local.*
-
-
-
-
-
+.env
+.env.*
+!.env.example
+.claude/
+.codex/
+.idea/
+.vscode/
+*.iso
+*.qcow2
+inventory*.json
+private/
+.DS_Store

@@ -1,0 +1,2 @@
+apt = ["flatpak"]
+flatpak = ["md.obsidian.Obsidian", "org.onlyoffice.desktopeditors", "org.signal.Signal"]

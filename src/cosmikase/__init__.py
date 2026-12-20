@@ -1,0 +1,1 @@
+"""Public workstation state only."""
