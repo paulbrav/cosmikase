@@ -16,3 +16,7 @@ ONLINE=1 APPS=1 make vm-test ISO=/absolute/path/to/pop.iso
 Default mode is offline and checks platform, inventory, every profile plan and dry-run. Online mode adds user-mode networking, installs the base inside the guest, verifies, repeats and tests refusal to overwrite an edited file. EXTENDED selects every profile except apps, including opt-in third-party APT repositories, and exercises the actual runtime commands. APPS adds the Flathub profile. Either flag uses 24 GiB guest memory to accommodate the temporary overlay. The guest has no persistent drive. Poweroff discards the changes. Do not run tests/smoke.sh directly with ONLINE enabled.
 
 A successful boot cannot certify a physical laptop, desktop responsiveness, personal logins or restored app data. Test each selected optional profile and the graphical session separately before relying on them. Use the [migration checklist](migration.md).
+
+## Reconnect and checkpoint recovery
+
+The [two-host rehearsal](reconnect.md) separates the offline Git fixture from client-specific conversation handoff and recovery of an existing job.
