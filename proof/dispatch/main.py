@@ -23,6 +23,8 @@ GUARD_SHA256 = "3d17b30bfabaca2cdf3d079f68fc8b1f8551a56ddfd6ad1aa301277eaaeaef0b
 GUEST_DIR = Path("/tmp/dispatch")
 TIME_LIMIT = 60
 MAX_JOBS = 8
+SESSION_SECONDS = 120
+TERMINAL = {"passed", "failed", "cancelled", "lost"}
 
 
 class Refused(Exception):
@@ -137,6 +139,13 @@ def describe(env: dict, snap: dict) -> dict:
     return {**identity, "job": digest(encode(identity))}
 
 
+def seal(record: dict) -> dict:
+    """Bind terminal output and disposition to the full original job identity."""
+    if record["state"] in TERMINAL:
+        return {**record, "result_sha256": digest(encode(record))}
+    return record
+
+
 def verified(record: dict, job: str, env: dict) -> dict:
     snap = record.get("source")
     if not isinstance(snap, dict) or not isinstance(snap.get("revision"), str):
@@ -163,7 +172,7 @@ def verified(record: dict, job: str, env: dict) -> dict:
             require(type(code) is int and -64 <= code <= 255, "invalid worker exit")
             require(state != "cancelled" or code == -9, "invalid cancellation")
             expected.update(launches=1, exit_code=code, log="", output_sha256=digest(b""))
-    require(encode(record) == encode(expected), "invalid record fields")
+    require(encode(record) == encode(seal(expected)), "invalid record fields")
     return record
 
 
@@ -173,6 +182,7 @@ class Receiver:
     def __init__(self, root: Path):
         revision = implementation()
         require(enforceable(), "guest policy unavailable")
+        self.expires = time.monotonic() + SESSION_SECONDS
         root.mkdir(mode=0o700)
         self.root = root
         self.environment = {
@@ -191,7 +201,7 @@ class Receiver:
 
     def save(self, record: dict) -> None:
         tmp = self.root / "pending"
-        data = encode(record)
+        data = encode(seal(record))
         tmp.write_bytes(data)
         tmp.replace(self.root / record["job"])
         self.latest[record["job"]] = digest(data)
@@ -231,7 +241,21 @@ class Receiver:
     def clear(self) -> None:
         shutil.rmtree(self.root / "work")
 
+    def close(self) -> None:
+        """The session owns the whole private job directory, including the retry ledger."""
+        self.expires = 0.0
+        try:
+            if self.active is not None:
+                self.active.kill()
+                self.active.communicate(timeout=5)
+                self.active = None
+        finally:
+            self.latest.clear()
+            self.record.clear()
+            shutil.rmtree(self.root)
+
     def handle(self, fields: list[str]) -> dict:
+        require(time.monotonic() < self.expires, "session expired")
         self.poll()
         if fields == ["hello"]:
             require(
@@ -295,8 +319,18 @@ class Receiver:
 def serve() -> None:
     require(os.geteuid() == 65534 and os.isatty(0), "disposable guest only")
     receiver = Receiver(GUEST_DIR)
+    try:
+        # A stalled peer must not keep the worker or records alive past the deadline.
+        os.set_blocking(1, False)
+        communicate(receiver)
+    finally:
+        receiver.close()
+
+
+def communicate(receiver: Receiver) -> None:
     pending = b""
-    while True:
+    interrupted = False
+    while time.monotonic() < receiver.expires:
         receiver.poll()
         if not select.select([0], [], [], 0.1)[0]:
             continue
@@ -311,9 +345,23 @@ def serve() -> None:
                 continue
             try:
                 reply = receiver.handle(command.decode("ascii").split(" "))
-            except (Refused, UnicodeError):
+            except Refused as error:
+                reply = {
+                    "error": "unknown job" if str(error) == "unknown job" else "request refused"
+                }
+            except UnicodeError:
                 reply = {"error": "request refused"}
-            os.write(1, token + b" " + encode(reply) + b"\n")
+            # Finish short writes. Bound a stalled reply and let the next frame resync.
+            packet = (b"\n" if interrupted else b"") + token + b" " + encode(reply) + b"\n"
+            until = min(receiver.expires, time.monotonic() + 1)
+            while packet and (remaining := until - time.monotonic()) > 0:
+                if not select.select([], [1], [], remaining)[1]:
+                    break
+                try:
+                    packet = packet[os.write(1, packet) :]
+                except BlockingIOError:
+                    continue
+            interrupted = bool(packet)
         if len(pending) > 512:
             pending = b"!"
 
@@ -327,6 +375,8 @@ def exchange(sock: socket.socket, *args: str) -> dict:
             line = reader.readline(2048)
             if line.startswith(nonce + b" ") and line.endswith(b"\n"):
                 reply = json.loads(line[17:])
+                if reply == {"error": "unknown job"}:
+                    raise Refused("unknown job, transfer may be incomplete. Check the original ID.")
                 require(type(reply) is dict and "error" not in reply, "guest refused request")
                 return reply
     raise Refused("no matching reply")

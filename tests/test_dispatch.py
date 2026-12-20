@@ -246,6 +246,7 @@ def test_terminal_result_matches_frozen_input(dispatch, answer):
         "log": log,
         "output_sha256": dispatch.digest((log + "\n").encode()),
     }
+    record = dispatch.seal(record)
     assert dispatch.verified(record, identity["job"], {}) == record
     for replacement in [{"launches": 0}, {"log": "unexpected"}, {"output_sha256": "c" * 64}]:
         with pytest.raises(dispatch.Refused):
@@ -316,3 +317,100 @@ def test_unexpected_output_is_discarded_before_recording(dispatch, tmp_path, mon
     assert secret not in json.dumps(record)
     assert secret not in (receiver.root / job).read_text()
     assert not (receiver.root / "work").exists()
+
+
+def test_result_digest_includes_guest_job_and_output(dispatch):
+    def terminal(session, revision):
+        identity = dispatch.describe({"session": session}, dispatch.source(revision, "42"))
+        return dispatch.seal(
+            {
+                **identity,
+                "state": "passed",
+                "launches": 1,
+                "exit_code": 0,
+                "log": "PASS",
+                "output_sha256": dispatch.digest(b"PASS\n"),
+            }
+        )
+
+    original = terminal("guest", "1" * 40)
+    for other in [terminal("other", "1" * 40), terminal("guest", "2" * 40)]:
+        assert original["output_sha256"] == other["output_sha256"]
+        assert original["result_sha256"] != other["result_sha256"]
+        other["result_sha256"] = original["result_sha256"]
+        with pytest.raises(dispatch.Refused, match="fields"):
+            dispatch.verified(other, other["job"], other["environment"])
+
+
+def test_timeout_discards_staged_running_and_terminal_records(dispatch, tmp_path, monkeypatch):
+    now = 1.0
+    monkeypatch.setattr(dispatch, "time", Namespace(monotonic=lambda: now))
+    monkeypatch.setattr(dispatch, "guard_command", lambda mode: ["/usr/bin/sleep", "5"])
+    receiver = dispatch.Receiver(tmp_path / "guest")
+    ids = []
+    for revision in ["a" * 40, "b" * 40, "c" * 40]:
+        job = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
+        receiver.handle(["stage", job, revision, "42"])
+        ids.append(job)
+    receiver.handle(["cancel", ids[0]])
+    now += dispatch.SESSION_SECONDS - 1
+    receiver.handle(["run", ids[1]])
+    child = receiver.active
+    assert child
+    try:
+        receiver.handle(["status", ids[0]])
+        assert receiver.handle(["run", ids[1]])["launches"] == 1
+        now += 1
+        with pytest.raises(dispatch.Refused, match="expired"):
+            receiver.handle(["status", ids[0]])
+        monkeypatch.setattr(dispatch, "Receiver", lambda root: receiver)
+        monkeypatch.setattr(
+            dispatch,
+            "os",
+            Namespace(
+                geteuid=lambda: 65534, isatty=lambda fd: True, set_blocking=lambda fd, value: None
+            ),
+        )
+        dispatch.serve()
+        assert receiver.active is None and child.returncode == -9
+        assert not receiver.root.exists()
+        assert not receiver.latest and not receiver.record
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
+def test_partial_reply_and_channel_failure_preserve_only_until_close(
+    dispatch, tmp_path, monkeypatch
+):
+    receiver = dispatch.Receiver(tmp_path / "guest")
+    token = b"c" * 16
+    requests = [token + b" hello\n", b""]
+    output = bytearray()
+
+    def write(fd, packet):
+        count = min(10, len(packet))
+        output.extend(packet[:count])
+        return count
+
+    monkeypatch.setattr(dispatch, "Receiver", lambda root: receiver)
+    monkeypatch.setattr(
+        dispatch,
+        "os",
+        Namespace(
+            geteuid=lambda: 65534,
+            isatty=lambda fd: True,
+            set_blocking=lambda fd, value: None,
+            read=lambda fd, limit: requests.pop(0),
+            write=write,
+        ),
+    )
+    monkeypatch.setattr(
+        dispatch,
+        "select",
+        Namespace(select=lambda reader, writer, err, delay: (reader, writer, [])),
+    )
+    dispatch.serve()
+    assert output == token + b" " + dispatch.encode(receiver.environment) + b"\n"
+    assert not receiver.root.exists()

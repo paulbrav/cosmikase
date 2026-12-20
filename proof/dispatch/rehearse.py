@@ -46,7 +46,14 @@ def verify(channel: Path, repo: Path) -> None:
             or b"SYNTHETIC-PRIVATE" in response.stdout + response.stderr
         ):
             raise RuntimeError("unexpected response during " + args[0])
-        return json.loads(response.stdout) if response.stdout else {}
+        if args[0] == "status" and expected == 2:
+            assert b"unknown job, transfer may be incomplete" in response.stderr
+        record = json.loads(response.stdout) if response.stdout else {}
+        if record.get("state") in ("passed", "failed", "cancelled", "lost"):
+            fields = {k: v for k, v in record.items() if k != "result_sha256"}
+            canonical = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("ascii")
+            assert record["result_sha256"] == hashlib.sha256(canonical).hexdigest()
+        return record
 
     def wait_for(job: str, code: int) -> dict:
         until = time.monotonic() + 65
