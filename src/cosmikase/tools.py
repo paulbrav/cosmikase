@@ -375,6 +375,8 @@ def install(home: Path, name: str) -> None:
     elif name == "rust":
         _install_rust(home)
     else:
-        ARCHIVES[name].install(home)
+        # A cancelled run can leave a complete Codex payload without its launcher.
+        if name != "codex" or ARCHIVES[name].state(home) != "ok":
+            ARCHIVES[name].install(home)
         if name == "codex":
             files.publish(home, ".local/bin/codex", CODEX_SH, 0o755)

@@ -31,7 +31,7 @@ def _destinations(missing: list[Item]) -> set[str]:
         elif item.kind == "tools":
             if item.name != "rust":
                 destinations.add(".local/bin")
-            if item.name in {"node", "rust", "codex"}:
+            if item.name in {"node", "codex"}:
                 destinations.add(".local/share/cosmikase")
             if item.name == "node":
                 destinations.update((".nvm/versions/node", ".nvm/alias"))
@@ -120,7 +120,7 @@ def _packages() -> list[str]:
     return []
 
 
-def _providers(missing: list[Item]) -> set[str]:
+def _providers(home: Path, missing: list[Item]) -> set[str]:
     urls: set[str] = set()
     for item in missing:
         if item.kind == "vendor":
@@ -132,8 +132,11 @@ def _providers(missing: list[Item]) -> set[str]:
             if item.name == "rust":
                 urls.add("https://static.rust-lang.org")
             elif item.name == "node":
-                urls.update((tools.NVM.url, "https://nodejs.org"))
-            else:
+                if tools.NVM.state(home) != "ok":
+                    urls.add(tools.NVM.url)
+                if not (home / tools.NODE_DIR).exists():
+                    urls.add(tools.NODE_URL)
+            elif item.name != "codex" or tools.ARCHIVES["codex"].state(home) != "ok":
                 urls.add(tools.ARCHIVES[item.name].url)
     if any(i.kind in {"apt", "vendor"} for i in missing):
         # Do not require the stock mirror on systems using a replacement.
@@ -192,7 +195,7 @@ def check(home: Path, states: dict[Item, str], *, online: bool = False) -> list[
         issues.extend(_packages())
     if online and not issues and "conflict" not in states.values():
         try:
-            providers = _providers(missing)
+            providers = _providers(home, missing)
         except (OSError, ValueError):
             return ["Cannot read package sources. Review the APT configuration before retrying."]
         for url in sorted(providers):

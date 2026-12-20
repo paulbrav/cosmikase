@@ -59,7 +59,7 @@ def run(
     return result.stdout.decode() if capture else ""
 
 
-def _transient(exc: OSError | http.client.IncompleteRead) -> bool:
+def _transient(exc: OSError | http.client.HTTPException) -> bool:
     if isinstance(exc, urllib.error.HTTPError):
         exc.close()
         return exc.code in {408, 429, 500, 502, 503, 504}
@@ -79,7 +79,7 @@ def download(url: str, expected: str) -> bytes:
                     raise Error("Refusing non-HTTPS redirect")
                 data = response.read()
             break
-        except (OSError, http.client.IncompleteRead) as exc:
+        except (OSError, http.client.HTTPException) as exc:
             if not _transient(exc) or attempt == 2:
                 raise Error(f"Download failed for {url}. Check the connection and retry.") from exc
             delay = 2**attempt

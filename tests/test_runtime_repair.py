@@ -291,3 +291,47 @@ def test_bad_redirect_is_not_retried(monkeypatch):
     monkeypatch.setattr(system.urllib.request, "urlopen", lambda *a, **kw: Response(b"wrong"))
     with pytest.raises(Error, match="non-HTTPS"):
         system.download(URL, "0" * 64)
+
+
+def test_malformed_http_response_is_actionable(monkeypatch):
+    def fetch(url, timeout):
+        raise http.client.BadStatusLine("invalid response")
+
+    monkeypatch.setattr(system.time, "sleep", lambda _: pytest.fail("unexpected retry"))
+    monkeypatch.setattr(system.urllib.request, "urlopen", fetch)
+    with pytest.raises(Error, match="Download failed"):
+        system.download(URL, "0" * 64)
+
+
+def test_only_probe_missing_downloads(home, node, monkeypatch):
+    from cosmikase import preflight
+    from cosmikase.model import Item
+
+    monkeypatch.setattr(system, "target", lambda: True)
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    needed = {Item("tools", "node"): "missing"}
+    urls = []
+    monkeypatch.setattr(preflight, "_reachable", lambda address: urls.append(address) or True)
+    assert preflight.check(home, needed, online=True) == []
+    assert urls == ["https://nodejs.org"]
+    urls.clear()
+    tools.install(home, "node")
+    (home / ".local/bin/npm").unlink()
+    assert tools.node_status(home) == "missing"
+    assert preflight.check(home, needed, online=True) == []
+    assert not urls
+
+
+def test_repair_codex_launcher_without_downloading_again(home, monkeypatch):
+    from cosmikase import preflight
+    from cosmikase.model import Item
+
+    target = tools.CODEX_ROOT + "/bin/codex"
+    data = b"verified"
+    archive = tools.Archive(URL, "unused", (("codex", target, hashlib.sha256(data).hexdigest()),))
+    monkeypatch.setitem(tools.ARCHIVES, "codex", archive)
+    tools.files.publish(home, target, data, 0o755)
+    assert tools.status(home, "codex") == "missing"
+    assert preflight._providers(home, [Item("tools", "codex")]) == set()
+    tools.install(home, "codex")
+    assert tools.status(home, "codex") == "ok"
