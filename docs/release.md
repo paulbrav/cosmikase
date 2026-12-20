@@ -25,7 +25,7 @@ are left alone. Managed Node can add in-home command links for a stock login.
 ## Build a release
 
 Use a clean reviewed commit. Set `RELEASE` in `src/cosmikase/__init__.py` and
-keep the first-use links and archive name in sync. `make bundle` reads a fixed
+keep the project version, first-use links and archive name in sync. `make bundle` reads a fixed
 list of Git blobs at HEAD. It writes the archive and SHA256SUMS under
 `target/<release>`. Use `OUT=/new/path` for a separate build. It refuses to
 replace a different archive. Do not publish inventories, local configuration,
