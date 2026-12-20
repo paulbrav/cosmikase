@@ -152,7 +152,33 @@ of all eight protected files, preserved the original input, denied undeclared
 writes and allowed scratch writes. In a separate guest missing libseccomp,
 startup exited 2 before creating any job directory. No credential was required.
 
-This verifies separate host and guest kernels and real client disconnect.
-Physical laptop suspension, a second physical machine, recovery after losing
-the guest and the complete private transport and teardown checks in #20 remain
-unverified. Keep the proof restricted to synthetic data.
+### Private transport and teardown
+
+For [#20](https://github.com/paulbrav/cosmikase/issues/20), two disposable
+KVM guests carried the same manual protocol over a private test transport.
+The receiver, guard and workload matched revision `a05eb56`. A guest observer
+counted four distinct seccomp-filtered children. The original synthetic Git
+checkout retained its revision and file hashes.
+
+| Case | Child launches | Recovered state | Exit | Log |
+| --- | ---: | --- | ---: | --- |
+| Frozen failing edit | 1 | failed | 1 | FAIL |
+| Original input | 1 | passed | 0 | PASS |
+| Client cancellation | 1 | cancelled | -9 | empty |
+| Forced loss of the isolated child | 1 | lost | -9 | empty |
+
+An interrupted transfer created no job. A lost reply after acceptance was
+reconciled by querying the original ID. Retries preserved the terminal records.
+The client independently matched all four result hashes at 22.87 and 105.46
+seconds. The observer found identical records through 119.58 seconds with
+no scratch or child remaining. By 120.35 seconds the receiver had exited
+and removed the records, with 250 ms between observations. The test channel
+no longer accepted requests while the private transport was still running.
+Both temporary registrations were revoked, the coordination table was empty
+and both guests powered off.
+
+The local rehearsal exercises the dispatcher. Independent private transport,
+worker-loss observation and access revocation require a separate disposable
+test environment. Physical laptop suspension, two physical machines, recovery
+after loss of the whole guest and production workloads remain unverified.
+Keep the proof restricted to synthetic data.
