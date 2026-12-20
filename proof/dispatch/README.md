@@ -4,7 +4,8 @@
 test, `sum-v1`, in a disposable guest. It is independent of the installer.
 The receiver can run only the reviewed `check.py` shipped in that guest. It
 accepts no executable, shell command, runtime options, archive or file path
-from the caller. Automatic delegation remains disabled.
+from the caller. The [shared placement instructions](clients.md) cover the
+disabled-by-default, operator-approved rehearsal for three client labels.
 
 ## Boundary
 
