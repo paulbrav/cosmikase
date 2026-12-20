@@ -1,0 +1,343 @@
+"""Manual, one-workload proof for a private channel to a disposable Linux guest."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import select
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WORKLOAD = "sum-v1"
+POLICY = "synthetic-only-v1"
+CHECK = Path(__file__).with_name("check.py")
+GUEST_DIR = Path("/tmp/dispatch")
+TIME_LIMIT = 60
+MAX_JOBS = 8
+
+
+class Refused(Exception):
+    pass
+
+
+def require(ok: bool, message: str = "invalid request") -> None:
+    if not ok:
+        raise Refused(message)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(value: dict) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def implementation() -> str:
+    return digest(Path(__file__).read_bytes() + b"\0" + CHECK.read_bytes())
+
+
+def source(revision: str, answer: str) -> dict:
+    require(re.fullmatch("[a-f0-9]{40}", revision) is not None)
+    require(answer in ("41", "42"))
+    return {
+        "revision": revision,
+        "edit": "input.txt" if answer == "41" else None,
+        "input_sha256": digest((answer + "\n").encode()),
+    }
+
+
+def capture(repo: Path, edit: str | None) -> tuple[dict, str]:
+    """Only export the two possible values of one ordinary file from our Git fixture."""
+    require((repo / ".git").is_dir() and not (repo / ".git").is_symlink(), "fixture repo required")
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(
+            ["/usr/bin/git", "-c", "core.fsmonitor=false", *args],
+            cwd=repo,
+            stderr=subprocess.DEVNULL,
+            env={
+                "GIT_DIR": ".git",
+                "GIT_WORK_TREE": ".",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_NO_REPLACE_OBJECTS": "1",
+                "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_ALLOW_PROTOCOL": "",
+                "GIT_TERMINAL_PROMPT": "0",
+            },
+            timeout=5,
+        )
+
+    revision = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+    require(re.fullmatch("[a-f0-9]{40}", revision) is not None, "unexpected revision")
+    blob = revision + ":input.txt"
+    oid = git("rev-parse", blob).strip()
+    require(
+        git("ls-tree", "-z", revision) == b"100644 blob " + oid + b"\tinput.txt\0",
+        "unexpected tree",
+    )
+    require(
+        git("cat-file", "-s", blob) == b"3\n" and git("cat-file", "blob", blob) == b"42\n",
+        "unexpected base",
+    )
+    require(
+        git("ls-files", "--stage", "-z") == b"100644 " + oid + b" 0\tinput.txt\0", "ambiguous index"
+    )
+    path = repo / "input.txt"
+    require(stat.S_ISREG(path.lstat().st_mode), "unsafe input")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        meta = os.fstat(fd)
+        require(
+            stat.S_ISREG(meta.st_mode) and not meta.st_mode & 0o111 and meta.st_nlink == 1,
+            "unsafe input",
+        )
+        raw = os.read(fd, 4)
+    finally:
+        os.close(fd)
+    require(raw in (b"41\n", b"42\n"), "unapproved input")
+    snap = source(revision, raw[:2].decode())
+    require(snap["edit"] == edit, "select the exact unstaged edit")
+    require(git("rev-parse", "HEAD").strip() == revision.encode(), "revision changed")
+    return snap, raw[:2].decode()
+
+
+def describe(env: dict, snap: dict) -> dict:
+    identity = {"environment": env, "source": snap}
+    return {**identity, "job": digest(encode(identity))}
+
+
+def verified(record: dict, job: str, env: dict) -> dict:
+    snap = record["source"]
+    identity = describe(env, snap)
+    require(identity["job"] == job and identity.items() <= record.items(), "unverified result")
+    require(snap == source(snap["revision"], "41" if snap["edit"] else "42"), "invalid source")
+    state = record["state"]
+    if state in ("passed", "failed"):
+        code, log = (0, "PASS") if state == "passed" else (1, "FAIL")
+        require(record["exit_code"] == code and record["log"] == log, "invalid test result")
+        require(record["output_sha256"] == digest((log + "\n").encode()), "output changed")
+    else:
+        require(state in ("staged", "running", "cancelled", "lost"), "unknown state")
+    return record
+
+
+class Receiver:
+    """One active child. No network listener, user arguments, workspace mount or queue."""
+
+    def __init__(self, root: Path):
+        root.mkdir(mode=0o700)
+        self.root = root
+        self.environment = {
+            "workload": WORKLOAD,
+            "policy": POLICY,
+            "implementation": implementation(),
+            "session": secrets.token_hex(16),
+            "kernel": os.uname().release,
+            "arch": os.uname().machine,
+            "python": sys.version.split()[0],
+        }
+        self.active: subprocess.Popen[bytes] | None = None
+        self.record: dict = {}
+        self.deadline = 0.0
+
+    def save(self, record: dict) -> None:
+        tmp = self.root / "pending"
+        tmp.write_bytes(encode(record))
+        tmp.replace(self.root / record["job"])
+
+    def poll(self, cancel: bool = False) -> None:
+        child = self.active
+        if child is None:
+            return
+        if child.poll() is None:
+            if not cancel and time.monotonic() < self.deadline:
+                return
+            child.kill()
+        output, _ = child.communicate(timeout=5)
+        code = child.returncode
+        if code == 0 and output == b"PASS\n":
+            state = "passed"
+        elif code == 1 and output == b"FAIL\n":
+            state = "failed"
+        else:
+            state = "cancelled" if cancel and code == -9 else "lost"
+            output = b""
+        self.clear()
+        self.record.update(
+            state=state, exit_code=code, log=output.decode().strip(), output_sha256=digest(output)
+        )
+        self.save(self.record)
+        self.active = None
+
+    def clear(self) -> None:
+        (self.root / "work/input.txt").unlink(missing_ok=True)
+        (self.root / "work").rmdir()
+
+    def handle(self, fields: list[str]) -> dict:
+        self.poll()
+        if fields == ["hello"]:
+            return self.environment
+        require(len(fields) >= 2)
+        action, job, *args = fields
+        require(re.fullmatch("[a-f0-9]{64}", job) is not None)
+        path = self.root / job
+        if action in ("stage", "submit"):
+            require(len(args) == 2)
+            identity = describe(self.environment, source(*args))
+            require(job == identity["job"], "source or policy changed")
+            if not path.exists():
+                require(self.active is None, "busy")
+                require(len(list(self.root.iterdir())) < MAX_JOBS, "guest full")
+                self.save({**identity, "state": "staged", "launches": 0})
+        else:
+            require(not args and action in ("status", "result", "cancel", "run"))
+        require(path.is_file(), "unknown job")
+        record = verified(json.loads(path.read_bytes()), job, self.environment)
+        if action == "cancel":
+            if record["state"] == "staged":
+                record.update(state="cancelled", exit_code=None)
+                self.save(record)
+            elif record["state"] == "running":
+                require(self.record["job"] == job, "unverified active job")
+                self.poll(cancel=True)
+        elif action in ("run", "submit") and record["state"] == "staged":
+            require(self.active is None, "busy")
+            require(
+                implementation() == self.environment["implementation"], "implementation changed"
+            )
+            work = self.root / "work"
+            work.mkdir(mode=0o700)
+            data = b"41\n" if record["source"]["edit"] else b"42\n"
+            (work / "input.txt").write_bytes(data)
+            try:
+                self.active = subprocess.Popen(
+                    [sys.executable, "-I", "-S", str(CHECK.resolve())],
+                    cwd=work,
+                    env={},
+                    stdin=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                )
+            except OSError:
+                self.clear()
+                record.update(state="lost", exit_code=None)
+            else:
+                record.update(state="running", launches=1)
+                self.record = record
+                self.deadline = time.monotonic() + TIME_LIMIT
+            self.save(record)
+        return verified(json.loads(path.read_bytes()), job, self.environment)
+
+
+def serve() -> None:
+    require(os.geteuid() == 65534 and os.isatty(0), "disposable guest only")
+    receiver = Receiver(GUEST_DIR)
+    pending = b""
+    while True:
+        receiver.poll()
+        if not select.select([0], [], [], 0.1)[0]:
+            continue
+        incoming = os.read(0, 512)
+        if not incoming:
+            return
+        pending += incoming
+        while b"\n" in pending:
+            line, pending = pending.split(b"\n", 1)
+            token, _, command = line.partition(b" ")
+            if b"\x00" in line or not re.fullmatch(b"[a-f0-9]{16}", token):
+                continue
+            try:
+                reply = receiver.handle(command.decode("ascii").split(" "))
+            except (Refused, UnicodeError):
+                reply = {"error": "request refused"}
+            os.write(1, token + b" " + encode(reply) + b"\n")
+        if len(pending) > 512:
+            pending = b"!"
+
+
+def exchange(sock: socket.socket, *args: str) -> dict:
+    nonce = secrets.token_hex(8).encode()
+    # Discard any truncated frame before opening a new request, even if only its LF was lost.
+    sock.sendall(b"\x00\n" + nonce + b" " + " ".join(args).encode("ascii") + b"\n")
+    with sock.makefile("rb") as reader:
+        for _ in range(3):
+            line = reader.readline(2048)
+            if line.startswith(nonce + b" ") and line.endswith(b"\n"):
+                reply = json.loads(line[17:])
+                require(type(reply) is dict and "error" not in reply, "guest refused request")
+                return reply
+    raise Refused("no matching reply")
+
+
+def dispatch(options: argparse.Namespace) -> dict:
+    path = options.channel
+    parent = path.parent.stat()
+    require(
+        parent.st_uid == os.getuid() and parent.st_mode & 0o077 == 0, "private channel required"
+    )
+    require(stat.S_ISSOCK(path.lstat().st_mode) and path.stat().st_uid == os.getuid())
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(str(path))
+        env = exchange(sock, "hello")
+        require(
+            env.get("workload") == WORKLOAD
+            and env.get("policy") == POLICY
+            and env.get("implementation") == implementation()
+            and set(env)
+            == {"workload", "policy", "implementation", "session", "kernel", "arch", "python"}
+            and all(isinstance(value, str) and value for value in env.values()),
+            "incompatible guest",
+        )
+        if options.action in ("plan", "stage", "submit"):
+            snap, answer = capture(options.repo, options.edit)
+            identity = describe(env, snap)
+            if options.action == "plan":
+                return identity
+            require(identity["job"] == options.job, "snapshot, policy or guest changed")
+            args = [snap["revision"], answer]
+        else:
+            args = []
+        require(re.fullmatch("[a-f0-9]{64}", options.job) is not None)
+        reply = exchange(sock, options.action, options.job, *args)
+        return verified(reply, options.job, env)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("serve", help="guest image entry only")
+    for action in ("plan", "stage", "submit", "run", "status", "result", "cancel"):
+        cmd = commands.add_parser(action)
+        cmd.add_argument("--channel", type=Path, required=True)
+        if action != "plan":
+            cmd.add_argument("job")
+        if action in ("plan", "stage", "submit"):
+            cmd.add_argument("--repo", type=Path, required=True)
+            cmd.add_argument("--workload", choices=[WORKLOAD], required=True)
+            cmd.add_argument("--edit", choices=["input.txt"])
+    options = parser.parse_args()
+    try:
+        if options.action == "serve":
+            serve()
+        else:
+            reply = dispatch(options)
+            print(encode(reply).decode())
+            if options.action == "result":
+                # Only an observed PASS with the original identity is a successful test.
+                raise SystemExit({"passed": 0, "failed": 1}.get(reply["state"], 3))
+    except Refused as error:
+        parser.exit(2, f"{error}\n")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        parser.exit(2, "source or guest unavailable, outcome unknown. Check status before retry.\n")
+
+
+if __name__ == "__main__":
+    main()
