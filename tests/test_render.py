@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cosmikase import agent_profile, files, system, tools
+from cosmikase import agent_profile, files, health, system, tools
 from cosmikase.model import Error, Item, load
 
 
@@ -68,6 +68,9 @@ def test_user_tools(tmp_path, monkeypatch):
         capture=True,
     ).startswith(tools.NODE)
     assert Path(tmp_path / ".local/bin/uv").is_file()
+    monkeypatch.setattr(system, "target", lambda: True)
+    checks = health.check(tmp_path, {Item("tools", n): "managed" for n in ("node", "uv")}, {})
+    assert checks == dict.fromkeys(("node", "npm", "uv", "uvx"), "ready")
     for name in agent_profile.VERSIONS:
         assert agent_profile.check_cli(tmp_path, name, None).health == "ready"
 
