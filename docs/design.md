@@ -25,3 +25,9 @@ For an intentional tool version change, back up and move aside only conflicting 
 ## Boundaries
 
 No private overlay belongs in this repository. Public configuration knows nothing about account tokens, SSH destinations, browser profiles, proxy endpoints, local MCP state or login secrets. Keep that material and any migration inventory encrypted outside the checkout. Use a disposable guest for the public build. A green resource check is only one part of migration acceptance.
+
+## Independently versioned preferences
+
+Run the [optional dotfiles and skills command](preferences.md) separately.
+Workstation profiles never invoke it. Personal settings, private shell includes
+and reusable skills can change without a package transaction.
