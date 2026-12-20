@@ -97,8 +97,11 @@ def test_unpacked_release(tmp_path):
     assert "--resume" in preview("setup", "--help")
     assert "--health" in preview("verify", "--help")
     if not base["supported"]:
-        report = preview("setup", "--dry-run", "-p", "development", expected=1)
-        assert "Pop!_OS 26.04" in report
+        for profile in ("base", "development"):
+            report = preview("setup", "--dry-run", "-p", profile, expected=1)
+            assert "Use Pop!_OS 26.04 x86_64 for installation." in report
+            assert "Preview only" in report
+    assert preview("--version").strip() == prefix.removeprefix("cosmikase-")
 
 
 def test_bundle_uses_only_allowlisted_git_blobs(tmp_path):

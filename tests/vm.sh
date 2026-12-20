@@ -12,9 +12,9 @@ xorriso -osirrox on -indev "$iso" -extract "/$casper/vmlinuz.efi" "$tmp/linux" -
 # Transfer the actual download and its checksum. Extract the release only as the guest user.
 bundle="${2:-${BUNDLE:-}}"
 if [[ -z "$bundle" ]]; then
-    version="${VERSION:-pop26-v1.0.0}"
-    make -C "$root" bundle VERSION="$version" OUT="$tmp/release"
-    bundle="$tmp/release/cosmikase-$version.tar.gz"
+    make -C "$root" bundle OUT="$tmp/release"
+    read -r _ release_name < "$tmp/release/SHA256SUMS"
+    bundle="$tmp/release/$release_name"
 fi
 name="${bundle##*/}"
 [[ "$name" =~ ^cosmikase-[[:alnum:]][[:alnum:]_.-]*\.tar\.gz$ ]] || { echo 'Expected a cosmikase release archive' >&2; exit 2; }
