@@ -114,17 +114,32 @@ def describe(env: dict, snap: dict) -> dict:
 
 
 def verified(record: dict, job: str, env: dict) -> dict:
-    snap = record["source"]
+    snap = record.get("source")
+    if not isinstance(snap, dict) or not isinstance(snap.get("revision"), str):
+        raise Refused("invalid source")
+    require(snap == source(snap["revision"], "41" if snap.get("edit") else "42"), "invalid source")
     identity = describe(env, snap)
-    require(identity["job"] == job and identity.items() <= record.items(), "unverified result")
-    require(snap == source(snap["revision"], "41" if snap["edit"] else "42"), "invalid source")
-    state = record["state"]
+    require(identity["job"] == job, "unverified result")
+    state = record.get("state")
+    expected = {**identity, "state": state}
     if state in ("passed", "failed"):
-        code, log = (0, "PASS") if state == "passed" else (1, "FAIL")
-        require(record["exit_code"] == code and record["log"] == log, "invalid test result")
-        require(record["output_sha256"] == digest((log + "\n").encode()), "output changed")
+        code, log = (1, "FAIL") if snap["edit"] else (0, "PASS")
+        require(state == ("failed" if code else "passed"), "result contradicts fixture")
+        expected.update(
+            launches=1, exit_code=code, log=log, output_sha256=digest((log + "\n").encode())
+        )
+    elif state in ("staged", "running"):
+        expected.update(launches=0 if state == "staged" else 1)
     else:
-        require(state in ("staged", "running", "cancelled", "lost"), "unknown state")
+        require(state in ("cancelled", "lost"), "unknown state")
+        if record.get("launches") == 0:
+            expected.update(launches=0, exit_code=None)
+        else:
+            code = record.get("exit_code")
+            require(type(code) is int and -64 <= code <= 255, "invalid worker exit")
+            require(state != "cancelled" or code == -9, "invalid cancellation")
+            expected.update(launches=1, exit_code=code, log="", output_sha256=digest(b""))
+    require(encode(record) == encode(expected), "invalid record fields")
     return record
 
 
@@ -145,12 +160,22 @@ class Receiver:
         }
         self.active: subprocess.Popen[bytes] | None = None
         self.record: dict = {}
+        self.latest: dict[str, str] = {}
         self.deadline = 0.0
 
     def save(self, record: dict) -> None:
         tmp = self.root / "pending"
-        tmp.write_bytes(encode(record))
+        data = encode(record)
+        tmp.write_bytes(data)
         tmp.replace(self.root / record["job"])
+        self.latest[record["job"]] = digest(data)
+
+    def read(self, job: str) -> dict:
+        path = self.root / job
+        require(job in self.latest and path.is_file(), "unknown job")
+        data = path.read_bytes()
+        require(digest(data) == self.latest[job], "stale or altered record")
+        return verified(json.loads(data), job, self.environment)
 
     def poll(self, cancel: bool = False) -> None:
         child = self.active
@@ -162,9 +187,10 @@ class Receiver:
             child.kill()
         output, _ = child.communicate(timeout=5)
         code = child.returncode
-        if code == 0 and output == b"PASS\n":
+        edited = self.record["source"]["edit"]
+        if not edited and code == 0 and output == b"PASS\n":
             state = "passed"
-        elif code == 1 and output == b"FAIL\n":
+        elif edited and code == 1 and output == b"FAIL\n":
             state = "failed"
         else:
             state = "cancelled" if cancel and code == -9 else "lost"
@@ -192,14 +218,15 @@ class Receiver:
             require(len(args) == 2)
             identity = describe(self.environment, source(*args))
             require(job == identity["job"], "source or policy changed")
-            if not path.exists():
+            if job not in self.latest:
                 require(self.active is None, "busy")
-                require(len(list(self.root.iterdir())) < MAX_JOBS, "guest full")
+                require(
+                    not path.exists() and len(self.latest) < MAX_JOBS, "guest full or conflicting"
+                )
                 self.save({**identity, "state": "staged", "launches": 0})
         else:
             require(not args and action in ("status", "result", "cancel", "run"))
-        require(path.is_file(), "unknown job")
-        record = verified(json.loads(path.read_bytes()), job, self.environment)
+        record = self.read(job)
         if action == "cancel":
             if record["state"] == "staged":
                 record.update(state="cancelled", exit_code=None)
@@ -233,7 +260,7 @@ class Receiver:
                 self.record = record
                 self.deadline = time.monotonic() + TIME_LIMIT
             self.save(record)
-        return verified(json.loads(path.read_bytes()), job, self.environment)
+        return self.read(job)
 
 
 def serve() -> None:

@@ -209,3 +209,60 @@ def test_busy_worker_and_retry_never_launch_twice(dispatch, tmp_path):
         receiver.poll(cancel=True)
     assert receiver.handle(["status", first])["state"] == "cancelled"
     assert not (receiver.root / "work").exists()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"state": "staged", "launches": 1},
+        {"state": "running", "launches": 0},
+        {"state": "running", "launches": True},
+        {"state": "staged", "launches": 0, "log": "FAIL"},
+        {"state": "cancelled", "launches": 0, "exit_code": 0},
+        {"state": "lost", "launches": 1, "exit_code": None},
+    ],
+)
+def test_only_exact_state_records_are_valid(dispatch, changes):
+    identity = dispatch.describe({}, dispatch.source("a" * 40, "41"))
+    with pytest.raises(dispatch.Refused):
+        dispatch.verified({**identity, **changes}, identity["job"], {})
+
+
+@pytest.mark.parametrize("answer", ["41", "42"])
+def test_terminal_result_matches_frozen_input(dispatch, answer):
+    identity = dispatch.describe({}, dispatch.source("b" * 40, answer))
+    code = int(answer == "41")
+    log = "FAIL" if code else "PASS"
+    record = {
+        **identity,
+        "state": "failed" if code else "passed",
+        "launches": 1,
+        "exit_code": code,
+        "log": log,
+        "output_sha256": dispatch.digest((log + "\n").encode()),
+    }
+    assert dispatch.verified(record, identity["job"], {}) == record
+    for replacement in [{"launches": 0}, {"log": "unexpected"}, {"output_sha256": "c" * 64}]:
+        with pytest.raises(dispatch.Refused):
+            dispatch.verified({**record, **replacement}, identity["job"], {})
+    opposite = dispatch.describe({}, dispatch.source("b" * 40, "42" if code else "41"))
+    with pytest.raises(dispatch.Refused, match="contradicts"):
+        dispatch.verified({**record, **opposite}, opposite["job"], {})
+
+
+def test_replaying_a_valid_old_record_or_removing_it_never_restarts(dispatch, tmp_path):
+    receiver = dispatch.Receiver(tmp_path / "guest")
+    revision = "a" * 40
+    job = dispatch.describe(receiver.environment, dispatch.source(revision, "42"))["job"]
+    receiver.handle(["stage", job, revision, "42"])
+    path = receiver.root / job
+    old = path.read_bytes()
+    receiver.handle(["submit", job, revision, "42"])
+    receiver.poll(cancel=True)
+    path.write_bytes(old)
+    with pytest.raises(dispatch.Refused, match="stale"):
+        receiver.handle(["run", job])
+    path.unlink()
+    with pytest.raises(dispatch.Refused):
+        receiver.handle(["submit", job, revision, "42"])
+    assert receiver.active is None
