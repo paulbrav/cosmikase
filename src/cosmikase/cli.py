@@ -106,11 +106,20 @@ def report(states: dict[Item, str], supported: bool, machine: bool) -> bool:
 
 
 def execute(argv: list[str] | None = None) -> int:
-    cli = argparse.ArgumentParser(prog="cosmikase")
+    cli = argparse.ArgumentParser(
+        prog="./cosmikase",
+        description="Prepare a Pop!_OS 26.04 x86_64 workstation as an ordinary user.",
+        epilog="Review ./cosmikase plan before ./cosmikase install, then run ./cosmikase verify.",
+    )
     commands = cli.add_subparsers(dest="action", required=True)
     commands.add_parser("inventory", help="Print package inventory as private JSON")
-    for name in ("plan", "install", "verify"):
-        command = commands.add_parser(name)
+    descriptions = {
+        "plan": "Show a read-only plan without downloading or installing anything.",
+        "install": "Install missing items after reviewing ./cosmikase plan with the same profiles.",
+        "verify": "Check the selected profiles without installing anything.",
+    }
+    for name, description in descriptions.items():
+        command = commands.add_parser(name, help=description, description=description)
         command.add_argument(
             "-p",
             "--profile",
@@ -119,7 +128,11 @@ def execute(argv: list[str] | None = None) -> int:
             help="Add a profile to base (repeatable)",
         )
         if name == "install":
-            command.add_argument("--allow-vendor-repos", action="store_true")
+            command.add_argument(
+                "--allow-vendor-repos",
+                action="store_true",
+                help="Allow the selected persistent third-party APT sources",
+            )
             command.add_argument("--dry-run", action="store_true", help="Same as plan")
         else:
             command.add_argument("--json", action="store_true")

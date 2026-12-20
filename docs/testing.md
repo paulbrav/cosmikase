@@ -11,8 +11,21 @@ make vm-test ISO=/absolute/path/to/pop.iso
 ONLINE=1 make vm-test ISO=/absolute/path/to/pop.iso
 ONLINE=1 EXTENDED=1 make vm-test ISO=/absolute/path/to/pop.iso
 ONLINE=1 APPS=1 make vm-test ISO=/absolute/path/to/pop.iso
+ONLINE=1 EXTENDED=1 APPS=1 make vm-test ISO=/absolute/path/to/pop.iso
 ```
 
-Default mode is offline and checks platform, inventory, every profile plan and dry-run. Online mode adds user-mode networking, installs the base inside the guest, verifies, repeats and tests refusal to overwrite an edited file. EXTENDED selects every profile except apps, including opt-in third-party APT repositories, and exercises the actual runtime commands. APPS adds the Flathub profile. Either flag uses 24 GiB guest memory to accommodate the temporary overlay. The guest has no persistent drive. Poweroff discards the changes. Do not run tests/smoke.sh directly with ONLINE enabled.
+Default mode is offline and checks platform, inventory, the base plan and the
+full set of profiles. Online mode adds user-mode networking. The guest checks
+that a previous shell symlink blocks installation, moves the fixture aside,
+runs the selected plan, installs and verifies twice, and checks that the
+second install preserved the shell file. It tests refusal on an edited file
+and restores the original link, retaining the edits separately. This rehearses
+file rollback only.
+
+EXTENDED selects every profile except apps, including opt-in third-party APT
+repositories, and exercises the actual runtime commands. APPS adds the
+Flathub profile. Either flag uses 24 GiB guest memory to accommodate the
+temporary overlay. The guest has no persistent drive. Poweroff discards the
+changes. Do not run tests/smoke.sh directly with ONLINE enabled.
 
 A successful boot cannot certify a physical laptop, desktop responsiveness, personal logins or restored app data. Test each selected optional profile and the graphical session separately before relying on them. Use the [migration checklist](migration.md).
